@@ -9,31 +9,42 @@ export function getBrowserLocation() {
       return;
     }
 
+    const onSuccess = (pos) => {
+      resolve({
+        latitude: pos.coords.latitude.toFixed(6),
+        longitude: pos.coords.longitude.toFixed(6),
+      });
+    };
+
+    const onError = (err) => {
+      if (err.code === err.PERMISSION_DENIED) {
+        reject(
+          new Error(
+            'Location permission denied. Allow location in the browser address bar, or pick on the map.'
+          )
+        );
+      } else if (err.code === err.POSITION_UNAVAILABLE) {
+        reject(
+          new Error(
+            'Location unavailable on this PC (turn on Windows Settings -> Privacy -> Location, or pick on the map).'
+          )
+        );
+      } else {
+        reject(new Error('Location request timed out. Try picking on the map or searching a place.'));
+      }
+    };
+
+    // Try high-accuracy GPS first, then fall back to fast Wi-Fi/network positioning
     navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        resolve({
-          latitude: pos.coords.latitude.toFixed(6),
-          longitude: pos.coords.longitude.toFixed(6),
+      onSuccess,
+      () => {
+        navigator.geolocation.getCurrentPosition(onSuccess, onError, {
+          enableHighAccuracy: false,
+          timeout: 8000,
+          maximumAge: 60000,
         });
       },
-      (err) => {
-        if (err.code === err.PERMISSION_DENIED) {
-          reject(
-            new Error(
-              'Location permission denied. Allow location in the browser address bar, or pick on the map.'
-            )
-          );
-        } else if (err.code === err.POSITION_UNAVAILABLE) {
-          reject(
-            new Error(
-              'Location unavailable on this PC (turn on Windows Settings -> Privacy -> Location, or pick on the map).'
-            )
-          );
-        } else {
-          reject(new Error('Location request timed out. Try picking on the map or searching a place.'));
-        }
-      },
-      { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 }
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 15000 }
     );
   });
 }

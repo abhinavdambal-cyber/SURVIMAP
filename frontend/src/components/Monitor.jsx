@@ -10,6 +10,7 @@ import {
   CircleCheck,
   LocateFixed,
   RefreshCw,
+  Search,
 } from 'lucide-react';
 import MapView from './MapView';
 import { api } from '../services/api';
@@ -17,6 +18,7 @@ import {
   getBrowserLocation,
   getApproximateIpLocation,
   reverseGeocode,
+  searchPlaceCoordinates,
 } from '../utils/geolocation';
 
 function describeWeatherCode(code) {
@@ -64,6 +66,7 @@ export default function Monitor() {
   const [backendOk, setBackendOk] = useState(false);
 
   const [locationName, setLocationName] = useState('Detecting your location...');
+  const [placeInput, setPlaceInput] = useState('');
   const [coords, setCoords] = useState(null);
   const [weather, setWeather] = useState(null);
   const [loadingWeather, setLoadingWeather] = useState(true);
@@ -199,15 +202,46 @@ export default function Monitor() {
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={detectCurrentLocation}
-            disabled={loadingWeather}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-navy px-4 py-2 text-xs font-bold text-white hover:brightness-110 disabled:opacity-60"
-          >
-            {loadingWeather ? <RefreshCw size={14} className="animate-spin" /> : <LocateFixed size={14} />}
-            {loadingWeather ? 'Updating...' : 'Refresh My Location'}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="text"
+              placeholder="Check another city/area..."
+              value={placeInput}
+              onChange={(e) => setPlaceInput(e.target.value)}
+              onKeyDown={async (e) => {
+                if (e.key === 'Enter' && placeInput.trim()) {
+                  e.preventDefault();
+                  try {
+                    const found = await searchPlaceCoordinates(placeInput);
+                    await loadWeatherForCoords(found.latitude, found.longitude, found.displayName);
+                  } catch {}
+                }
+              }}
+              className="rounded-xl border border-slate-300 px-3 py-2 text-xs text-navy"
+            />
+            <button
+              type="button"
+              onClick={async () => {
+                if (!placeInput.trim()) return;
+                try {
+                  const found = await searchPlaceCoordinates(placeInput);
+                  await loadWeatherForCoords(found.latitude, found.longitude, found.displayName);
+                } catch {}
+              }}
+              className="inline-flex items-center gap-1 rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold text-navy hover:bg-slate-100"
+            >
+              <Search size={14} /> Check
+            </button>
+            <button
+              type="button"
+              onClick={detectCurrentLocation}
+              disabled={loadingWeather}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-navy px-4 py-2 text-xs font-bold text-white hover:brightness-110 disabled:opacity-60"
+            >
+              {loadingWeather ? <RefreshCw size={14} className="animate-spin" /> : <LocateFixed size={14} />}
+              {loadingWeather ? 'Updating...' : 'Refresh My Location'}
+            </button>
+          </div>
         </div>
 
         {/* Live Weather & Extras Grid */}

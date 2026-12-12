@@ -17,7 +17,11 @@ import {
 import useStored from '../useStored';
 import { team as startTeam } from '../data';
 import { api } from '../services/api';
-import { getBrowserLocation, searchPlaceCoordinates } from '../utils/geolocation';
+import {
+  getBrowserLocation,
+  getApproximateIpLocation,
+  searchPlaceCoordinates,
+} from '../utils/geolocation';
 
 const STATUS = {
   Available: 'bg-safe text-white',
@@ -38,6 +42,7 @@ export default function ServiceDesk() {
   const [statusFilter, setStatusFilter] = useState('All');
   const [copied, setCopied] = useState('');
   const [msg, setMsg] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [placeQuery, setPlaceQuery] = useState('');
   const [f, setF] = useState({
     who: '',
@@ -99,13 +104,26 @@ export default function ServiceDesk() {
   };
 
   const handleUseGps = async () => {
-    setMsg('Detecting GPS location...');
+    setMsg('Detecting location...');
     try {
       const { latitude, longitude } = await getBrowserLocation();
       setF((prev) => ({ ...prev, latitude, longitude }));
       setMsg(`GPS location updated (${latitude}, ${longitude}).`);
-    } catch (err) {
-      setMsg(err.message);
+    } catch {
+      try {
+        const approx = await getApproximateIpLocation();
+        setF((prev) => ({
+          ...prev,
+          latitude: approx.latitude,
+          longitude: approx.longitude,
+          where: prev.where || approx.city || `${approx.latitude}, ${approx.longitude}`,
+        }));
+        setMsg(
+          `Approximate location set (${approx.city || `${approx.latitude}, ${approx.longitude}`}).`
+        );
+      } catch (err) {
+        setMsg(err.message || 'Could not detect location. Use Find instead.');
+      }
     }
   };
 
@@ -128,11 +146,14 @@ export default function ServiceDesk() {
 
   const add = async (e) => {
     e.preventDefault();
+    if (submitting) return;
     if (!f.who.trim() || !f.where.trim()) {
       return setMsg('Please enter who needs help and where they are.');
     }
 
+    setSubmitting(true);
     let synced = false;
+    let syncError = '';
     if (online) {
       try {
         await api.createSos({
@@ -144,8 +165,9 @@ export default function ServiceDesk() {
         });
         synced = true;
         await loadLiveSos();
-      } catch {
+      } catch (err) {
         synced = false;
+        syncError = err.message || 'Backend sync failed.';
       }
     }
 
@@ -154,8 +176,9 @@ export default function ServiceDesk() {
     setMsg(
       synced
         ? 'Request saved to Supabase SOS queue and local device.'
-        : 'Saved on this device. You can call or text your team now, or sync when online.'
+        : `Saved on this device (${syncError || 'offline'}). You can call/text or click Sync now later.`
     );
+    setSubmitting(false);
   };
 
   const syncPending = async () => {
@@ -403,8 +426,12 @@ export default function ServiceDesk() {
               Notes (optional)
               <textarea value={f.notes} onChange={set('notes')} rows="2" className={field} />
             </label>
-            <button className="w-full rounded-lg bg-alert py-3 font-bold text-white hover:brightness-110">
-              Save & send request
+            <button
+              type="submit"
+              disabled={submitting}
+              className="w-full rounded-lg bg-alert py-3 font-bold text-white hover:brightness-110 disabled:opacity-50"
+            >
+              {submitting ? 'Saving & Sending...' : 'Save & send request'}
             </button>
             {msg && (
               <p role="status" className="mt-2 rounded bg-slate-100 p-2 text-xs font-semibold text-navy">

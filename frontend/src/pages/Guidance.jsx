@@ -3,7 +3,12 @@ import { Link } from 'react-router-dom';
 import { ArrowLeft, Phone, LocateFixed, Siren, CheckCircle2, Search } from 'lucide-react';
 import { contacts } from '../data';
 import { api } from '../services/api';
-import { getBrowserLocation, searchPlaceCoordinates } from '../utils/geolocation';
+import {
+  getBrowserLocation,
+  getApproximateIpLocation,
+  reverseGeocode,
+  searchPlaceCoordinates,
+} from '../utils/geolocation';
 
 const steps = [
   ['1. Get to higher ground', 'Go to an upper floor or sturdy roof. Avoid closed attics where water can trap you.'],
@@ -15,6 +20,7 @@ const steps = [
 export default function Guidance() {
   const [status, setStatus] = useState('');
   const [mapLink, setMapLink] = useState('');
+  const [locating, setLocating] = useState(false);
   const [placeQuery, setPlaceQuery] = useState('');
   const [searchingPlace, setSearchingPlace] = useState(false);
   const [sosForm, setSosForm] = useState({
@@ -28,15 +34,37 @@ export default function Guidance() {
   const [sending, setSending] = useState(false);
 
   const locate = async () => {
-    setStatus('Finding your GPS location…');
+    setLocating(true);
+    setStatus('Finding your location…');
     setMapLink('');
     try {
       const { latitude, longitude } = await getBrowserLocation();
       setSosForm((prev) => ({ ...prev, latitude, longitude }));
-      setStatus(`Location updated (${latitude}, ${longitude}) in your SOS form.`);
+      const addr = await reverseGeocode(latitude, longitude).catch(() => '');
+      setStatus(
+        addr
+          ? `GPS Location updated: ${addr} (${latitude}, ${longitude})`
+          : `GPS Location updated (${latitude}, ${longitude}) in your SOS form.`
+      );
       setMapLink(`https://maps.google.com/?q=${latitude},${longitude}`);
-    } catch (err) {
-      setStatus(err.message);
+    } catch {
+      try {
+        const approx = await getApproximateIpLocation();
+        setSosForm((prev) => ({
+          ...prev,
+          latitude: approx.latitude,
+          longitude: approx.longitude,
+        }));
+        const addr = await reverseGeocode(approx.latitude, approx.longitude).catch(() => '');
+        setStatus(
+          `Approximate location updated: ${addr || approx.city || `${approx.latitude}, ${approx.longitude}`} (adjust with landmark search if needed).`
+        );
+        setMapLink(`https://maps.google.com/?q=${approx.latitude},${approx.longitude}`);
+      } catch (err) {
+        setStatus(err.message || 'Could not detect location. Use the landmark search box below.');
+      }
+    } finally {
+      setLocating(false);
     }
   };
 
@@ -114,10 +142,11 @@ export default function Guidance() {
         <button
           type="button"
           onClick={locate}
-          className="flex items-center justify-center gap-2 rounded-2xl border-2 border-warn bg-coal py-4 text-base font-bold text-warn hover:bg-slate-800"
+          disabled={locating}
+          className="flex items-center justify-center gap-2 rounded-2xl border-2 border-warn bg-coal py-4 text-base font-bold text-warn hover:bg-slate-800 disabled:opacity-60"
         >
           <LocateFixed size={20} />
-          Get My GPS Location
+          {locating ? 'Finding Location...' : 'Get My GPS Location'}
         </button>
       </div>
 

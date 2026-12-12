@@ -417,14 +417,8 @@ export default function Dashboard() {
 
       <h1 className="mt-3 text-3xl font-black">SurvieMap dashboard</h1>
       <p className="text-sm text-warn">
-        Connected to live Express + Supabase backend ({api.getBaseUrl()}). In a real emergency call 112.
+        Real-time flood shelters, hazard reporting, and safe route navigation. In a real emergency call 112.
       </p>
-
-      {!backendLive && (
-        <div role="alert" className="mt-3 rounded-xl border border-warn/60 bg-coal p-3 text-sm text-warn">
-          Backend is offline or blocked by CORS for this origin. Start <code>backend/</code> (<code>npm start</code>) and ensure this URL is listed in <code>FRONTEND_URL</code> inside <code>backend/.env</code> to load live shelters, hazards, and SOS actions.
-        </div>
-      )}
 
       <div className="my-5 flex flex-wrap gap-2">
         {TABS.map((t) => (

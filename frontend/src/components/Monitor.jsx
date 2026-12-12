@@ -37,8 +37,26 @@ export default function Monitor() {
       }
       const [sRes, hzRes] = await Promise.allSettled([api.getShelters(), api.getHazards()]);
       if (!active) return;
-      if (sRes.status === 'fulfilled') setShelters(sRes.value.data || []);
-      if (hzRes.status === 'fulfilled') setHazards(hzRes.value.data || []);
+      if (sRes.status === 'fulfilled') {
+        const list = sRes.value.data || [];
+        setShelters(list);
+        try { localStorage.setItem('sm-cached-shelters', JSON.stringify(list)); } catch {}
+      } else {
+        try {
+          const cached = JSON.parse(localStorage.getItem('sm-cached-shelters') || '[]');
+          if (cached.length) setShelters(cached);
+        } catch {}
+      }
+      if (hzRes.status === 'fulfilled') {
+        const list = hzRes.value.data || [];
+        setHazards(list);
+        try { localStorage.setItem('sm-cached-hazards', JSON.stringify(list)); } catch {}
+      } else {
+        try {
+          const cached = JSON.parse(localStorage.getItem('sm-cached-hazards') || '[]');
+          if (cached.length) setHazards(cached);
+        } catch {}
+      }
     }
     load();
     return () => {

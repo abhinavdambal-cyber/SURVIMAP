@@ -7,6 +7,10 @@ import Dashboard from './pages/Dashboard';
 import ServiceDesk from './pages/ServiceDesk';
 import './index.css';
 
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js').catch(() => {});
+}
+
 function ScrollManager() {
   const { hash, key } = useLocation();
   useEffect(() => {

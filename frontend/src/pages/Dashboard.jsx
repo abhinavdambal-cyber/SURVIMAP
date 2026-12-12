@@ -444,96 +444,75 @@ export default function Dashboard() {
         <div className="grid gap-4 lg:grid-cols-[310px_1fr]">
           {tab === TABS[0] ? (
             <div className={box}>
-              <div className="mb-2 flex items-center justify-between">
-                <h2 className="font-black">Safe Route (Dijkstra)</h2>
+              <div className="mb-3 flex items-center justify-between">
+                <h2 className="text-lg font-black">Find a Safe Route</h2>
                 <button
                   type="button"
                   onClick={() => {
                     setStartCoords({ latitude: '12.9716', longitude: '77.5946' });
                     setEndCoords({ latitude: '12.9765', longitude: '77.6060' });
+                    setRouteData(null);
                   }}
-                  className="rounded border border-slate-300 px-2 py-0.5 text-xs font-bold hover:bg-slate-100"
+                  className="rounded border border-slate-300 px-2 py-0.5 text-xs font-bold text-slate-600 hover:bg-slate-100"
                 >
-                  Demo coords
+                  Try Demo
                 </button>
               </div>
 
-              <form onSubmit={handleCalculateRoute}>
-                <div className="flex items-center justify-between gap-1">
-                  <span className="text-xs font-bold text-slate-600">Start coordinates</span>
-                  <div className="flex gap-1">
+              <form onSubmit={handleCalculateRoute} className="space-y-4">
+                {/* Step 1: Start */}
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                  <p className="text-xs font-black uppercase text-slate-700">1. Where are you?</p>
+                  <div className="mt-2 grid grid-cols-2 gap-2">
                     <button
                       type="button"
                       onClick={() => handleGpsFor('start')}
-                      className="inline-flex items-center gap-1 rounded bg-slate-100 px-2 py-0.5 text-xs font-bold text-navy hover:bg-slate-200"
+                      className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-navy py-2 text-xs font-bold text-white hover:brightness-110"
                     >
-                      <LocateFixed size={12} /> GPS
+                      <LocateFixed size={14} /> Use My GPS
                     </button>
                     <button
                       type="button"
                       onClick={() => setPickMode(pickMode === 'start' ? null : 'start')}
-                      className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs font-bold ${
-                        pickMode === 'start' ? 'bg-navy text-warn' : 'bg-slate-100 text-navy'
+                      className={`inline-flex items-center justify-center gap-1.5 rounded-lg border py-2 text-xs font-bold ${
+                        pickMode === 'start'
+                          ? 'border-navy bg-warn text-navy'
+                          : 'border-slate-300 bg-white text-navy hover:bg-slate-100'
                       }`}
                     >
-                      <MapPin size={12} />
-                      {pickMode === 'start' ? 'Click map...' : 'Pick'}
+                      <MapPin size={14} />
+                      {pickMode === 'start' ? 'Click map...' : 'Pick on Map'}
+                    </button>
+                  </div>
+                  <div className="mt-2 flex gap-1">
+                    <input
+                      type="text"
+                      placeholder="Or type street / city..."
+                      className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-navy"
+                      value={startPlaceQuery}
+                      onChange={(e) => setStartPlaceQuery(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleSearchLocation('start');
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleSearchLocation('start')}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-bold text-white"
+                    >
+                      <Search size={12} /> Find
                     </button>
                   </div>
                 </div>
-                <div className="mt-1 flex gap-1">
-                  <input
-                    type="text"
-                    placeholder="Search place to set Start..."
-                    className="w-full rounded-lg border border-slate-300 px-2 py-1 text-xs text-navy"
-                    value={startPlaceQuery}
-                    onChange={(e) => setStartPlaceQuery(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        handleSearchLocation('start');
-                      }
-                    }}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => handleSearchLocation('start')}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-navy px-2.5 py-1 text-xs font-bold text-white"
-                  >
-                    <Search size={12} /> Find
-                  </button>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <input
-                    type="number"
-                    step="any"
-                    required
-                    className={field}
-                    value={startCoords.latitude}
-                    onChange={(e) => {
-                      setStartCoords({ ...startCoords, latitude: e.target.value });
-                      setRouteData(null);
-                    }}
-                    placeholder="Start Lat"
-                  />
-                  <input
-                    type="number"
-                    step="any"
-                    required
-                    className={field}
-                    value={startCoords.longitude}
-                    onChange={(e) => {
-                      setStartCoords({ ...startCoords, longitude: e.target.value });
-                      setRouteData(null);
-                    }}
-                    placeholder="Start Lng"
-                  />
-                </div>
 
-                <label className="text-xs font-bold text-slate-600">
-                  Quick-select shelter destination
+                {/* Step 2: Destination */}
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                  <p className="text-xs font-black uppercase text-slate-700">2. Where to go?</p>
                   <select
-                    className={field}
+                    className="mt-2 block w-full rounded-lg border border-slate-300 bg-white p-2 text-xs font-semibold text-navy"
                     value={
                       shelters.find(
                         (s) =>
@@ -551,84 +530,114 @@ export default function Dashboard() {
                       }
                     }}
                   >
-                    <option value="">Choose shelter ({shelters.length})...</option>
+                    <option value="">Choose a Relief Shelter ({shelters.length})...</option>
                     {shelters.map((s) => (
                       <option key={s.id} value={s.id}>
                         {s.name} ({s.status}, {s.available_capacity} beds)
                       </option>
                     ))}
                   </select>
-                </label>
 
-                <div className="flex items-center justify-between gap-1">
-                  <span className="text-xs font-bold text-slate-600">Destination coordinates</span>
-                  <button
-                    type="button"
-                    onClick={() => setPickMode(pickMode === 'end' ? null : 'end')}
-                    className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs font-bold ${
-                      pickMode === 'end' ? 'bg-navy text-warn' : 'bg-slate-100 text-navy'
-                    }`}
-                  >
-                    <MapPin size={12} />
-                    {pickMode === 'end' ? 'Click map...' : 'Pick'}
-                  </button>
+                  <div className="mt-2 flex gap-1">
+                    <input
+                      type="text"
+                      placeholder="Or search destination..."
+                      className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-navy"
+                      value={endPlaceQuery}
+                      onChange={(e) => setEndPlaceQuery(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleSearchLocation('end');
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleSearchLocation('end')}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-slate-800 px-2.5 py-1.5 text-xs font-bold text-white"
+                    >
+                      <Search size={12} /> Find
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPickMode(pickMode === 'end' ? null : 'end')}
+                      className={`inline-flex shrink-0 items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-bold ${
+                        pickMode === 'end'
+                          ? 'border-navy bg-warn text-navy'
+                          : 'border-slate-300 bg-white text-navy hover:bg-slate-100'
+                      }`}
+                    >
+                      <MapPin size={12} />
+                      {pickMode === 'end' ? 'Click...' : 'Pick'}
+                    </button>
+                  </div>
                 </div>
-                <div className="mt-1 flex gap-1">
-                  <input
-                    type="text"
-                    placeholder="Search place to set Destination..."
-                    className="w-full rounded-lg border border-slate-300 px-2 py-1 text-xs text-navy"
-                    value={endPlaceQuery}
-                    onChange={(e) => setEndPlaceQuery(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        handleSearchLocation('end');
-                      }
-                    }}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => handleSearchLocation('end')}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-navy px-2.5 py-1 text-xs font-bold text-white"
-                  >
-                    <Search size={12} /> Find
-                  </button>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <input
-                    type="number"
-                    step="any"
-                    required
-                    className={field}
-                    value={endCoords.latitude}
-                    onChange={(e) => {
-                      setEndCoords({ ...endCoords, latitude: e.target.value });
-                      setRouteData(null);
-                    }}
-                    placeholder="End Lat"
-                  />
-                  <input
-                    type="number"
-                    step="any"
-                    required
-                    className={field}
-                    value={endCoords.longitude}
-                    onChange={(e) => {
-                      setEndCoords({ ...endCoords, longitude: e.target.value });
-                      setRouteData(null);
-                    }}
-                    placeholder="End Lng"
-                  />
-                </div>
+
+                {/* Optional raw coordinates for advanced users */}
+                <details className="text-xs text-slate-600">
+                  <summary className="cursor-pointer font-semibold hover:text-navy">
+                    Advanced: Edit exact coordinates
+                  </summary>
+                  <div className="mt-2 grid grid-cols-2 gap-2">
+                    <input
+                      type="number"
+                      step="any"
+                      required
+                      className={field}
+                      value={startCoords.latitude}
+                      onChange={(e) => {
+                        setStartCoords({ ...startCoords, latitude: e.target.value });
+                        setRouteData(null);
+                      }}
+                      placeholder="Start Lat"
+                    />
+                    <input
+                      type="number"
+                      step="any"
+                      required
+                      className={field}
+                      value={startCoords.longitude}
+                      onChange={(e) => {
+                        setStartCoords({ ...startCoords, longitude: e.target.value });
+                        setRouteData(null);
+                      }}
+                      placeholder="Start Lng"
+                    />
+                    <input
+                      type="number"
+                      step="any"
+                      required
+                      className={field}
+                      value={endCoords.latitude}
+                      onChange={(e) => {
+                        setEndCoords({ ...endCoords, latitude: e.target.value });
+                        setRouteData(null);
+                      }}
+                      placeholder="End Lat"
+                    />
+                    <input
+                      type="number"
+                      step="any"
+                      required
+                      className={field}
+                      value={endCoords.longitude}
+                      onChange={(e) => {
+                        setEndCoords({ ...endCoords, longitude: e.target.value });
+                        setRouteData(null);
+                      }}
+                      placeholder="End Lng"
+                    />
+                  </div>
+                </details>
 
                 <button
                   type="submit"
                   disabled={routeLoading}
-                  className="flex w-full items-center justify-center gap-2 rounded-lg bg-safe py-3 font-bold text-white hover:brightness-110 disabled:opacity-50"
+                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-safe py-3.5 text-base font-black text-white shadow hover:brightness-110 disabled:opacity-50"
                 >
-                  <Navigation size={16} />
-                  {routeLoading ? 'Calculating...' : 'Find safe route'}
+                  <Navigation size={18} />
+                  {routeLoading ? 'Calculating Safe Route...' : 'Find Safe Route'}
                 </button>
               </form>
 

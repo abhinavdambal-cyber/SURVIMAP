@@ -128,14 +128,15 @@ export default function Monitor() {
   useEffect(() => {
     let active = true;
     async function load() {
-      try {
-        const h = await api.checkHealth();
-        if (active) setBackendOk(Boolean(h?.database?.connected));
-      } catch {
-        if (active) setBackendOk(false);
-      }
-      const [sRes, hzRes] = await Promise.allSettled([api.getShelters(), api.getHazards()]);
+      const [hRes, sRes, hzRes] = await Promise.allSettled([
+        api.checkHealth(),
+        api.getShelters(),
+        api.getHazards(),
+      ]);
       if (!active) return;
+      setBackendOk(
+        hRes.status === 'fulfilled' && Boolean(hRes.value?.database?.connected)
+      );
       if (sRes.status === 'fulfilled') {
         const list = sRes.value.data || [];
         setShelters(list);

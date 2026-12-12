@@ -34,17 +34,17 @@ export function getBrowserLocation() {
       }
     };
 
-    // Try high-accuracy GPS first, then fall back to fast Wi-Fi/network positioning
+    // Try high-accuracy GPS first (3.5s), then fast Wi-Fi/network positioning (3.5s)
     navigator.geolocation.getCurrentPosition(
       onSuccess,
       () => {
         navigator.geolocation.getCurrentPosition(onSuccess, onError, {
           enableHighAccuracy: false,
-          timeout: 8000,
+          timeout: 3500,
           maximumAge: 60000,
         });
       },
-      { enableHighAccuracy: true, timeout: 8000, maximumAge: 15000 }
+      { enableHighAccuracy: true, timeout: 3500, maximumAge: 30000 }
     );
   });
 }

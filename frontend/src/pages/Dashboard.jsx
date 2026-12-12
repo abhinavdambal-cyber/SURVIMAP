@@ -88,19 +88,18 @@ export default function Dashboard() {
   const [adminStatus, setAdminStatus] = useState({ type: '', text: '' });
 
   const loadAll = useCallback(async () => {
-    try {
-      const h = await api.checkHealth();
-      setBackendLive(Boolean(h?.database?.connected));
-    } catch {
-      setBackendLive(false);
-    }
-
-    const [sRes, hzRes, rRes, cRes] = await Promise.allSettled([
+    const [hRes, sRes, hzRes, rRes, cRes, sosRes] = await Promise.allSettled([
+      api.checkHealth(),
       api.getShelters(),
       api.getHazards(),
       api.getReports(),
       api.getEmergencyContacts(),
+      api.getSosRequests(adminKey),
     ]);
+
+    setBackendLive(
+      hRes.status === 'fulfilled' && Boolean(hRes.value?.database?.connected)
+    );
 
     if (sRes.status === 'fulfilled') {
       const list = sRes.value.data || [];
@@ -124,13 +123,8 @@ export default function Dashboard() {
     }
     if (rRes.status === 'fulfilled') setReports(rRes.value.data || []);
     if (cRes.status === 'fulfilled') setContacts(cRes.value.data || []);
-
-    try {
-      const sosRes = await api.getSosRequests(adminKey);
-      setSosRequests(sosRes.data || []);
-    } catch {
-      setSosRequests([]);
-    }
+    if (sosRes.status === 'fulfilled') setSosRequests(sosRes.value.data || []);
+    else setSosRequests([]);
   }, [adminKey]);
 
   useEffect(() => {

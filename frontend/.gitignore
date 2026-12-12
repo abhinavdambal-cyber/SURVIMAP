@@ -1,0 +1,12 @@
+# Dependencies
+node_modules/
+dist/
+
+# Local environment overrides
+.env
+.env.local
+.env.*.local
+
+*.log
+.DS_Store
+Thumbs.db

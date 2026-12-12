@@ -1,0 +1,65 @@
+@import "tailwindcss";
+@import "leaflet/dist/leaflet.css";
+
+@theme {
+  --font-sans: Inter, system-ui, sans-serif;
+  --color-navy: #0a1a2f;
+  --color-coal: #19212c;
+  --color-alert: #e5322d;
+  --color-warn: #f5b700;
+  --color-safe: #1fa463;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background: var(--color-navy);
+  color: white;
+  font-family: var(--font-sans);
+}
+
+section[id],
+footer[id] {
+  scroll-margin-top: 5rem;
+}
+
+button,
+a {
+  cursor: pointer;
+}
+
+h1,
+h2 {
+  text-wrap: balance;
+}
+
+p {
+  line-height: 1.6;
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-warn);
+  outline-offset: 3px;
+}
+
+.rise {
+  animation: rise 0.9s ease-out both;
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  * {
+    animation: none !important;
+  }
+}

@@ -130,8 +130,9 @@ if (require.main === module) {
   startServer();
 }
 
-module.exports = {
-  createApp,
-  startServer,
-  parseAllowedOrigins,
-};
+const app = createApp();
+app.createApp = createApp;
+app.startServer = startServer;
+app.parseAllowedOrigins = parseAllowedOrigins;
+
+module.exports = app;

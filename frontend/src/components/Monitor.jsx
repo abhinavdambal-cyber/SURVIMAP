@@ -1,30 +1,126 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { CloudRain, Waves, CloudLightning, TriangleAlert, CircleAlert, CircleCheck } from 'lucide-react';
+import {
+  CloudRain,
+  Thermometer,
+  Wind,
+  Droplets,
+  TriangleAlert,
+  CircleAlert,
+  CircleCheck,
+  LocateFixed,
+  RefreshCw,
+} from 'lucide-react';
 import MapView from './MapView';
-import useStored from '../useStored';
 import { api } from '../services/api';
+import {
+  getBrowserLocation,
+  getApproximateIpLocation,
+  reverseGeocode,
+} from '../utils/geolocation';
 
-const stations = [
-  { name: 'Station A — Riverfront', status: 'Red: high risk', color: '#e5322d', Icon: TriangleAlert, rain: 42, water: 2.8, trend: 'Rising', sky: 'Thunderstorms', temp: 23 },
-  { name: 'Station B — Central Ward', status: 'Yellow: caution', color: '#f5b700', Icon: CircleAlert, rain: 18, water: 1.9, trend: 'Rising slowly', sky: 'Steady rain', temp: 24 },
-  { name: 'Station C — Highland', status: 'Green: lower risk', color: '#1fa463', Icon: CircleCheck, rain: 4, water: 0.7, trend: 'Steady', sky: 'Light drizzle', temp: 25 },
-];
+function describeWeatherCode(code) {
+  if (code === 0) return 'Clear sky';
+  if (code <= 3) return 'Partly cloudy';
+  if (code <= 48) return 'Foggy / misty';
+  if (code <= 57) return 'Light drizzle';
+  if (code <= 67) return 'Rain';
+  if (code <= 77) return 'Snow / sleet';
+  if (code <= 82) return 'Heavy rain showers';
+  if (code >= 95) return 'Thunderstorms';
+  return 'Cloudy';
+}
+
+function assessRisk(rainMm, weatherCode) {
+  if (rainMm >= 20 || weatherCode >= 95) {
+    return {
+      label: 'Red: high flood risk',
+      color: '#e5322d',
+      Icon: TriangleAlert,
+      advice: 'Heavy rain or storms detected. Avoid low-lying roads and check nearby shelters.',
+    };
+  }
+  if (rainMm >= 5 || weatherCode >= 61) {
+    return {
+      label: 'Yellow: caution',
+      color: '#f5b700',
+      Icon: CircleAlert,
+      advice: 'Active rainfall in your area. Watch for waterlogging in underpasses.',
+    };
+  }
+  return {
+    label: 'Green: normal conditions',
+    color: '#1fa463',
+    Icon: CircleCheck,
+    advice: 'No heavy rainfall detected at your current location.',
+  };
+}
+
 const card = 'rounded-2xl border border-slate-200 bg-white p-5 shadow-sm';
 
 export default function Monitor() {
-  const [live] = useStored('sm-live', false);
-  const [tick, setTick] = useState(0);
-  const [i, setI] = useState(0);
   const [shelters, setShelters] = useState([]);
   const [hazards, setHazards] = useState([]);
   const [backendOk, setBackendOk] = useState(false);
 
+  const [locationName, setLocationName] = useState('Detecting your location...');
+  const [coords, setCoords] = useState(null);
+  const [weather, setWeather] = useState(null);
+  const [loadingWeather, setLoadingWeather] = useState(true);
+
+  const loadWeatherForCoords = useCallback(async (lat, lng, label) => {
+    setLoadingWeather(true);
+    setCoords({ latitude: Number(lat), longitude: Number(lng) });
+    if (label) setLocationName(label);
+
+    try {
+      const [weatherRes, addr] = await Promise.all([
+        fetch(
+          `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(
+            lat
+          )}&longitude=${encodeURIComponent(
+            lng
+          )}&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,rain,weather_code,wind_speed_10m&timezone=auto`
+        ),
+        label ? Promise.resolve(label) : reverseGeocode(lat, lng).catch(() => ''),
+      ]);
+
+      if (addr) setLocationName(addr);
+      if (weatherRes.ok) {
+        const json = await weatherRes.json();
+        if (json?.current) {
+          setWeather(json.current);
+        }
+      }
+    } catch {
+      // Keep last known weather if offline
+    } finally {
+      setLoadingWeather(false);
+    }
+  }, []);
+
+  const detectCurrentLocation = useCallback(async () => {
+    setLocationName('Detecting your current location...');
+    try {
+      const gps = await getBrowserLocation();
+      await loadWeatherForCoords(gps.latitude, gps.longitude);
+    } catch {
+      try {
+        const approx = await getApproximateIpLocation();
+        await loadWeatherForCoords(
+          approx.latitude,
+          approx.longitude,
+          approx.city ? `${approx.city} (approx.)` : undefined
+        );
+      } catch {
+        await loadWeatherForCoords(15.3647, 75.124, 'Hubballi, Karnataka (default)');
+      }
+    }
+  }, [loadWeatherForCoords]);
+
   useEffect(() => {
-    if (!live) return;
-    const id = setInterval(() => setTick((t) => t + 1), 3000);
-    return () => clearInterval(id);
-  }, [live]);
+    detectCurrentLocation();
+  }, [detectCurrentLocation]);
 
   useEffect(() => {
     let active = true;
@@ -40,7 +136,9 @@ export default function Monitor() {
       if (sRes.status === 'fulfilled') {
         const list = sRes.value.data || [];
         setShelters(list);
-        try { localStorage.setItem('sm-cached-shelters', JSON.stringify(list)); } catch {}
+        try {
+          localStorage.setItem('sm-cached-shelters', JSON.stringify(list));
+        } catch {}
       } else {
         try {
           const cached = JSON.parse(localStorage.getItem('sm-cached-shelters') || '[]');
@@ -50,7 +148,9 @@ export default function Monitor() {
       if (hzRes.status === 'fulfilled') {
         const list = hzRes.value.data || [];
         setHazards(list);
-        try { localStorage.setItem('sm-cached-hazards', JSON.stringify(list)); } catch {}
+        try {
+          localStorage.setItem('sm-cached-hazards', JSON.stringify(list));
+        } catch {}
       } else {
         try {
           const cached = JSON.parse(localStorage.getItem('sm-cached-hazards') || '[]');
@@ -64,19 +164,10 @@ export default function Monitor() {
     };
   }, []);
 
-  const base = stations[i];
-  const wave = live ? Math.sin(tick / 2 + i) : 0;
-  const s = {
-    ...base,
-    water: +(base.water + wave * 0.25).toFixed(1),
-    rain: Math.max(0, Math.round(base.rain + wave * 4)),
-  };
-
-  const metrics = [
-    [CloudRain, 'Rainfall, last 3 hours', `${s.rain} mm`, s.rain / 50, s.rain > 30 ? 'Heavy' : s.rain > 10 ? 'Moderate' : 'Light'],
-    [Waves, 'Water level', `${s.water} m`, s.water / 3.5, s.trend],
-    [CloudLightning, 'Weather', `${s.temp} °C`, null, s.sky],
-  ];
+  const rainMm = Number(weather?.precipitation ?? weather?.rain ?? 0);
+  const weatherCode = Number(weather?.weather_code ?? 0);
+  const risk = assessRisk(rainMm, weatherCode);
+  const RiskIcon = risk.Icon;
 
   return (
     <section id="monitor" className="bg-slate-100 px-4 py-16 text-navy sm:px-5 sm:py-24">
@@ -88,55 +179,98 @@ export default function Monitor() {
               backendOk ? 'bg-safe text-white' : 'bg-warn text-navy'
             }`}
           >
-            {backendOk ? '● Live Supabase Map Connected' : '○ Backend Offline (start backend/)'}
+            {backendOk ? '● Live Supabase Map Connected' : '○ Offline / Cached Mode'}
           </span>
         </div>
 
-        <p className="mt-3 inline-block rounded-lg bg-warn/30 px-3 py-2 text-sm font-semibold">
-          Map shelters & hazards load live from Supabase. Weather sensor cards below are simulated for demo display.
-        </p>
-
-        <div className="mt-8 grid gap-3 sm:grid-cols-3">
-          {stations.map((x, n) => (
-            <button
-              key={x.name}
-              onClick={() => setI(n)}
-              aria-pressed={i === n}
-              style={{ borderTopColor: x.color }}
-              className={`${card} flex items-center gap-3 border-t-8 text-left ${i === n ? 'ring-2 ring-navy' : ''}`}
-            >
-              <x.Icon size={32} color={x.color} />
-              <span>
-                <b className="block">{x.status}</b>
-                <span className="text-sm text-slate-600">{x.name}</span>
-              </span>
-            </button>
-          ))}
-        </div>
-
-        <div className="mt-4 grid gap-3 sm:grid-cols-3" aria-live="polite">
-          {metrics.map(([Icon, label, value, level, note]) => (
-            <div key={label} className={card}>
-              <p className="flex items-center gap-2 text-sm font-semibold text-slate-600">
-                <Icon className="text-sky-700" />
-                {label}
+        {/* Live Location & Risk Banner */}
+        <div
+          style={{ borderLeftColor: risk.color }}
+          className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 border-l-8 bg-white p-4 shadow-sm"
+        >
+          <div className="flex items-start gap-3">
+            <RiskIcon size={30} color={risk.color} className="mt-0.5 shrink-0" />
+            <div>
+              <p className="text-sm font-black uppercase tracking-wide" style={{ color: risk.color }}>
+                {risk.label}
               </p>
-              <p className="mt-2 text-4xl font-black tabular-nums">{value}</p>
-              {level !== null && (
-                <div className="mt-3 h-2 rounded-full bg-slate-200" aria-hidden="true">
-                  <div className="h-full rounded-full" style={{ width: `${Math.min(100, level * 100)}%`, background: s.color }} />
-                </div>
-              )}
-              <p className="mt-2 text-sm">{note}</p>
+              <p className="text-sm font-bold text-navy">{locationName}</p>
+              <p className="text-xs text-slate-600">{risk.advice}</p>
             </div>
-          ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={detectCurrentLocation}
+            disabled={loadingWeather}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-navy px-4 py-2 text-xs font-bold text-white hover:brightness-110 disabled:opacity-60"
+          >
+            {loadingWeather ? <RefreshCw size={14} className="animate-spin" /> : <LocateFixed size={14} />}
+            {loadingWeather ? 'Updating...' : 'Refresh My Location'}
+          </button>
         </div>
 
-        <div className="mt-8">
-          <MapView shelters={shelters} hazards={hazards} />
+        {/* Live Weather & Extras Grid */}
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-live="polite">
+          <div className={card}>
+            <p className="flex items-center gap-2 text-sm font-semibold text-slate-600">
+              <Thermometer className="text-alert" size={18} />
+              Temperature
+            </p>
+            <p className="mt-2 text-3xl font-black tabular-nums">
+              {weather ? `${weather.temperature_2m} °C` : '--'}
+            </p>
+            <p className="mt-1 text-xs text-slate-600">
+              {weather
+                ? `Feels like ${weather.apparent_temperature} °C • ${describeWeatherCode(weatherCode)}`
+                : 'Loading live weather...'}
+            </p>
+          </div>
+
+          <div className={card}>
+            <p className="flex items-center gap-2 text-sm font-semibold text-slate-600">
+              <CloudRain className="text-sky-700" size={18} />
+              Rainfall (Current)
+            </p>
+            <p className="mt-2 text-3xl font-black tabular-nums">
+              {weather ? `${rainMm} mm` : '--'}
+            </p>
+            <p className="mt-1 text-xs text-slate-600">
+              {rainMm >= 20 ? 'Heavy rainfall' : rainMm >= 5 ? 'Moderate rain' : 'Light / no rain'}
+            </p>
+          </div>
+
+          <div className={card}>
+            <p className="flex items-center gap-2 text-sm font-semibold text-slate-600">
+              <Droplets className="text-sky-600" size={18} />
+              Humidity
+            </p>
+            <p className="mt-2 text-3xl font-black tabular-nums">
+              {weather ? `${weather.relative_humidity_2m}%` : '--'}
+            </p>
+            <p className="mt-1 text-xs text-slate-600">Relative air humidity</p>
+          </div>
+
+          <div className={card}>
+            <p className="flex items-center gap-2 text-sm font-semibold text-slate-600">
+              <Wind className="text-emerald-700" size={18} />
+              Wind Speed
+            </p>
+            <p className="mt-2 text-3xl font-black tabular-nums">
+              {weather ? `${weather.wind_speed_10m} km/h` : '--'}
+            </p>
+            <p className="mt-1 text-xs text-slate-600">Surface wind speed</p>
+          </div>
         </div>
 
-        <Link to="/dashboard" className="mt-5 inline-block rounded-xl bg-navy px-6 py-3 font-bold text-white hover:brightness-110">
+        <div className="mt-6">
+          <MapView shelters={shelters} hazards={hazards} focusPoint={coords} />
+        </div>
+
+        <Link
+          to="/dashboard"
+          className="mt-5 inline-block rounded-xl bg-navy px-6 py-3 font-bold text-white hover:brightness-110"
+        >
           Open safe route & admin dashboard
         </Link>
       </div>

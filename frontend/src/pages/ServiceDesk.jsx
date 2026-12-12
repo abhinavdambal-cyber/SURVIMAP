@@ -44,6 +44,7 @@ export default function ServiceDesk() {
   const [msg, setMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [placeQuery, setPlaceQuery] = useState('');
+  const [newMember, setNewMember] = useState({ name: '', role: '', phone: '' });
   const [f, setF] = useState({
     who: '',
     phone: '+91-9876543210',
@@ -205,6 +206,22 @@ export default function ServiceDesk() {
     await loadLiveSos();
   };
 
+  const addTeammate = (e) => {
+    e.preventDefault();
+    if (!newMember.name.trim() || !newMember.phone.trim()) return;
+    setTeam([
+      {
+        id: `t-${Date.now()}`,
+        name: newMember.name.trim(),
+        role: newMember.role.trim() || 'Responder',
+        phone: newMember.phone.trim(),
+        status: 'Available',
+      },
+      ...team,
+    ]);
+    setNewMember({ name: '', role: '', phone: '' });
+  };
+
   const patch = (id, p) => setTickets(tickets.map((t) => (t.id === id ? { ...t, ...p } : t)));
 
   return (
@@ -257,6 +274,37 @@ export default function ServiceDesk() {
           <h2 id="team-h" className="text-xl font-black">
             Team directory
           </h2>
+          <form onSubmit={addTeammate} className={`${box} mt-2 mb-3`}>
+            <p className="mb-2 text-xs font-black uppercase text-slate-600">+ Add Teammate for Demo</p>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <input
+                required
+                placeholder="Name"
+                className="rounded-lg border border-slate-300 p-2 text-sm text-navy"
+                value={newMember.name}
+                onChange={(e) => setNewMember({ ...newMember, name: e.target.value })}
+              />
+              <input
+                placeholder="Role (e.g. Rescue)"
+                className="rounded-lg border border-slate-300 p-2 text-sm text-navy"
+                value={newMember.role}
+                onChange={(e) => setNewMember({ ...newMember, role: e.target.value })}
+              />
+              <input
+                required
+                placeholder="+91-98..."
+                className="rounded-lg border border-slate-300 p-2 text-sm text-navy"
+                value={newMember.phone}
+                onChange={(e) => setNewMember({ ...newMember, phone: e.target.value })}
+              />
+            </div>
+            <button
+              type="submit"
+              className="mt-2 w-full rounded-lg bg-navy py-2 text-xs font-bold text-white hover:brightness-110"
+            >
+              Add Teammate
+            </button>
+          </form>
           <label className="mt-2 block text-sm">
             Search by name or role
             <input

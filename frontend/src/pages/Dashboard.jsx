@@ -678,11 +678,27 @@ export default function Dashboard() {
               )}
             </div>
           ) : (
-            <form onSubmit={handleSubmitReport} className={box}>
-              <h2 className="mb-2 font-black">Report flood or hazard</h2>
+            <div className={box}>
+              <div className="mb-2 flex items-center justify-between">
+                <h2 className="font-black">Report flood or hazard</h2>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setReportForm((prev) => ({
+                      ...prev,
+                      hazard_type: 'flood',
+                      severity: 'high',
+                      description: 'Knee-deep floodwater blocking the main underpass.',
+                      reporter_name: 'Ravi Kumar',
+                    }))
+                  }
+                  className="rounded border border-slate-300 px-2 py-0.5 text-xs font-bold text-slate-600 hover:bg-slate-100"
+                >
+                  Fill Demo
+                </button>
+              </div>
 
-              <label className="text-xs font-bold text-slate-600">
-                Hazard type
+            <form onSubmit={handleSubmitReport} className="mt-1">
                 <select
                   className={field}
                   value={reportForm.hazard_type}

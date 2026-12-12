@@ -163,9 +163,25 @@ export default function Guidance() {
 
       {/* Straight-to-the-point SOS Form */}
       <form onSubmit={handleSendSos} className="mt-5 rounded-2xl bg-white p-6 text-navy shadow-xl">
-        <h2 className="flex items-center gap-2 text-xl font-black text-alert">
-          <Siren size={22} /> Send SOS Alert Now
-        </h2>
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="flex items-center gap-2 text-xl font-black text-alert">
+            <Siren size={22} /> Send SOS Alert Now
+          </h2>
+          <button
+            type="button"
+            onClick={() =>
+              setSosForm((prev) => ({
+                ...prev,
+                user_name: 'Asha Rao',
+                phone_number: '+91-9876543210',
+                message: '4 people stranded on ground floor near main road, water rising.',
+              }))
+            }
+            className="rounded border border-slate-300 px-2.5 py-1 text-xs font-bold text-slate-600 hover:bg-slate-100"
+          >
+            Fill Demo
+          </button>
+        </div>
         <p className="mt-1 text-xs text-slate-600">
           Your name, phone, and location are saved immediately for rescue responders.
         </p>

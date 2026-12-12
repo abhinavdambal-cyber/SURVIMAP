@@ -382,9 +382,26 @@ export default function ServiceDesk() {
         </section>
 
         <section aria-labelledby="req-h">
-          <h2 id="req-h" className="text-xl font-black">
-            Log & dispatch help request
-          </h2>
+          <div className="flex items-center justify-between">
+            <h2 id="req-h" className="text-xl font-black">
+              Log & dispatch help request
+            </h2>
+            <button
+              type="button"
+              onClick={() =>
+                setF((prev) => ({
+                  ...prev,
+                  who: 'Suresh Patil (3 people)',
+                  phone: '+91-9876543210',
+                  where: 'Near Hubballi Bus Stand',
+                  notes: 'Elderly couple needs boat evacuation.',
+                }))
+              }
+              className="rounded-lg bg-coal px-3 py-1 text-xs font-bold text-warn hover:bg-slate-700"
+            >
+              Fill Demo
+            </button>
+          </div>
           <form onSubmit={add} className={`${box} mt-2`}>
             <div className="grid grid-cols-2 gap-3">
               <label>

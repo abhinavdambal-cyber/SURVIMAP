@@ -90,6 +90,8 @@ export default function MapView({
   const [tileFailed, setTileFailed] = useState(false);
   const [showShelters, setShowShelters] = useState(true);
   const [showHazards, setShowHazards] = useState(true);
+  const [mapStyle, setMapStyle] = useState('street');
+  const tileLayerRef = useRef(null);
 
   onMapPickRef.current = onMapPick;
   onRouteToShelterRef.current = onRouteToShelter;
@@ -138,13 +140,14 @@ export default function MapView({
       zoomControl: true,
     });
 
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    const tileLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
       attribution: '&copy; OpenStreetMap contributors',
     })
       .on('tileerror', () => setTileFailed(true))
       .on('tileload', () => setTileFailed(false))
       .addTo(map);
+    tileLayerRef.current = tileLayer;
 
     L.control.scale({ imperial: false }).addTo(map);
 
@@ -164,14 +167,46 @@ export default function MapView({
       }
     });
 
+    const resizeObserver = new ResizeObserver(() => {
+      map.invalidateSize();
+    });
+    resizeObserver.observe(containerRef.current);
+
     mapRef.current = map;
 
     return () => {
+      resizeObserver.disconnect();
       map.remove();
       mapRef.current = null;
+      tileLayerRef.current = null;
       fittedOnceRef.current = false;
     };
   }, []);
+
+  // Switch between Street (OSM) and Terrain (OpenTopoMap) tiles
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (tileLayerRef.current) {
+      tileLayerRef.current.remove();
+    }
+    const url =
+      mapStyle === 'terrain'
+        ? 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png'
+        : 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
+    const attribution =
+      mapStyle === 'terrain'
+        ? '&copy; OpenStreetMap contributors, &copy; OpenTopoMap'
+        : '&copy; OpenStreetMap contributors';
+
+    tileLayerRef.current = L.tileLayer(url, {
+      maxZoom: mapStyle === 'terrain' ? 17 : 19,
+      attribution,
+    })
+      .on('tileerror', () => setTileFailed(true))
+      .on('tileload', () => setTileFailed(false))
+      .addTo(map);
+  }, [mapStyle]);
 
   // Auto-fit once when initial data arrives
   useEffect(() => {
@@ -360,6 +395,25 @@ export default function MapView({
     }
 
     const latLngs = routeData.coordinates.map((c) => [c.latitude, c.longitude]);
+
+    // Connect Start (A) and Destination (B) pins cleanly to the road-graph endpoints
+    if (startPoint && latLngs.length > 0) {
+      L.polyline([[startPoint.latitude, startPoint.longitude], latLngs[0]], {
+        color: '#1d4ed8',
+        weight: 3,
+        dashArray: '4 6',
+        opacity: 0.75,
+      }).addTo(layer);
+    }
+    if (endPoint && latLngs.length > 0) {
+      L.polyline([latLngs[latLngs.length - 1], [endPoint.latitude, endPoint.longitude]], {
+        color: '#7c3aed',
+        weight: 3,
+        dashArray: '4 6',
+        opacity: 0.75,
+      }).addTo(layer);
+    }
+
     L.polyline(latLngs, { color: '#ffffff', weight: 10, opacity: 0.9 }).addTo(layer);
     const routeLine = L.polyline(latLngs, {
       color: '#1fa463',
@@ -406,13 +460,22 @@ export default function MapView({
           />
           Hazards ({hazards.filter((h) => h.status !== 'resolved' && h.status !== 'false_report').length})
         </label>
-        <button
-          type="button"
-          onClick={fitToActiveData}
-          className="ml-auto rounded-lg border border-slate-300 px-3 py-1 text-xs font-bold hover:bg-slate-100"
-        >
-          Fit to map data
-        </button>
+        <div className="ml-auto flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setMapStyle((s) => (s === 'street' ? 'terrain' : 'street'))}
+            className="rounded-lg border border-slate-300 px-3 py-1 text-xs font-bold hover:bg-slate-100"
+          >
+            {mapStyle === 'street' ? 'Terrain view' : 'Street view'}
+          </button>
+          <button
+            type="button"
+            onClick={fitToActiveData}
+            className="rounded-lg border border-slate-300 px-3 py-1 text-xs font-bold hover:bg-slate-100"
+          >
+            Fit to map data
+          </button>
+        </div>
       </div>
 
       {tileFailed && (

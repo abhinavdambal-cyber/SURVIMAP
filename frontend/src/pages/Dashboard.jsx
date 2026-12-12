@@ -1,11 +1,23 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { MapPin, Navigation, RefreshCw, ShieldCheck, AlertTriangle } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { MapPin, Navigation, RefreshCw, ShieldCheck, AlertTriangle, LocateFixed, Search } from 'lucide-react';
 import MapView from '../components/MapView';
 import ShelterConsole from '../components/ShelterConsole';
 import { api } from '../services/api';
+import {
+  getBrowserLocation,
+  getApproximateIpLocation,
+  reverseGeocode,
+  searchPlaceCoordinates,
+} from '../utils/geolocation';
 
 const TABS = ['Map and route', 'Report hazard', 'Admin verify', 'Shelter console'];
+const TAB_KEYS = {
+  route: TABS[0],
+  report: TABS[1],
+  verify: TABS[2],
+  shelters: TABS[3],
+};
 const HAZARD_TYPES = [
   'flood',
   'landslide',
@@ -22,7 +34,14 @@ const box = 'rounded-xl bg-white p-4 text-navy shadow-sm';
 const field = 'mt-1 mb-3 block w-full rounded-lg border border-slate-300 p-2 text-sm text-navy';
 
 export default function Dashboard() {
-  const [tab, setTab] = useState(TABS[0]);
+  const [searchParams] = useSearchParams();
+  const initialTab = TAB_KEYS[searchParams.get('tab')] || TABS[0];
+  const [tab, setTab] = useState(initialTab);
+
+  useEffect(() => {
+    const requested = TAB_KEYS[searchParams.get('tab')];
+    if (requested) setTab(requested);
+  }, [searchParams]);
   const [backendLive, setBackendLive] = useState(false);
   const [shelters, setShelters] = useState([]);
   const [hazards, setHazards] = useState([]);
@@ -35,6 +54,10 @@ export default function Dashboard() {
   const [startCoords, setStartCoords] = useState({ latitude: '12.9716', longitude: '77.5946' });
   const [endCoords, setEndCoords] = useState({ latitude: '12.9765', longitude: '77.6060' });
   const [pickMode, setPickMode] = useState(null);
+  const [focusPoint, setFocusPoint] = useState(null);
+  const [startPlaceQuery, setStartPlaceQuery] = useState('');
+  const [endPlaceQuery, setEndPlaceQuery] = useState('');
+  const [reportPlaceQuery, setReportPlaceQuery] = useState('');
   const [routeData, setRouteData] = useState(null);
   const [routeError, setRouteError] = useState('');
   const [routeLoading, setRouteLoading] = useState(false);
@@ -50,6 +73,8 @@ export default function Dashboard() {
     reporter_phone: '',
   });
   const [reportStatus, setReportStatus] = useState({ type: '', text: '' });
+  const [detectedAddress, setDetectedAddress] = useState('');
+  const [autoLocating, setAutoLocating] = useState(false);
 
   // Admin add official hazard state
   const [officialHazard, setOfficialHazard] = useState({
@@ -94,22 +119,139 @@ export default function Dashboard() {
     loadAll();
   }, [loadAll]);
 
+  // Automatically detect hazard location when user opens the "Report hazard" tab
+  useEffect(() => {
+    if (tab !== TABS[1]) return;
+    let cancelled = false;
+
+    async function autoDetectReportLocation() {
+      setAutoLocating(true);
+      setDetectedAddress('Detecting your location automatically...');
+      try {
+        const gps = await getBrowserLocation();
+        if (cancelled) return;
+        setReportForm((prev) => ({ ...prev, latitude: gps.latitude, longitude: gps.longitude }));
+        setFocusPoint({ latitude: Number(gps.latitude), longitude: Number(gps.longitude) });
+        const address = await reverseGeocode(gps.latitude, gps.longitude).catch(() => '');
+        if (!cancelled) {
+          setDetectedAddress(
+            address ? `Auto-detected (GPS): ${address}` : `Auto-detected (GPS): ${gps.latitude}, ${gps.longitude}`
+          );
+        }
+      } catch {
+        try {
+          const approx = await getApproximateIpLocation();
+          if (cancelled) return;
+          setReportForm((prev) => ({
+            ...prev,
+            latitude: approx.latitude,
+            longitude: approx.longitude,
+          }));
+          setFocusPoint({ latitude: Number(approx.latitude), longitude: Number(approx.longitude) });
+          const address = await reverseGeocode(approx.latitude, approx.longitude).catch(() => '');
+          if (!cancelled) {
+            setDetectedAddress(
+              `Auto-detected (approx. network): ${address || approx.city || `${approx.latitude}, ${approx.longitude}`} — click map to fine-tune`
+            );
+          }
+        } catch {
+          if (!cancelled) {
+            setDetectedAddress('Could not auto-detect location. Use "Pick on map" or "Find" below.');
+          }
+        }
+      } finally {
+        if (!cancelled) setAutoLocating(false);
+      }
+    }
+
+    autoDetectReportLocation();
+    return () => {
+      cancelled = true;
+    };
+  }, [tab]);
+
   function handleMapPick({ latitude, longitude }) {
     if (!pickMode) return;
     const lat = String(latitude);
     const lng = String(longitude);
     if (pickMode === 'start') {
       setStartCoords({ latitude: lat, longitude: lng });
+      setRouteData(null);
+      setRouteError('');
     } else if (pickMode === 'end') {
       setEndCoords({ latitude: lat, longitude: lng });
+      setRouteData(null);
+      setRouteError('');
     } else if (pickMode === 'report') {
       setReportForm((prev) => ({ ...prev, latitude: lat, longitude: lng }));
+      reverseGeocode(lat, lng)
+        .then((addr) => setDetectedAddress(addr ? `Pinned: ${addr}` : `Pinned: ${lat}, ${lng}`))
+        .catch(() => setDetectedAddress(`Pinned: ${lat}, ${lng}`));
     }
+    setFocusPoint({ latitude, longitude });
     setPickMode(null);
+  }
+
+  async function handleGpsFor(target) {
+    setRouteError('');
+    setReportStatus({ type: '', text: '' });
+    try {
+      const { latitude, longitude } = await getBrowserLocation();
+      if (target === 'start') {
+        setStartCoords({ latitude, longitude });
+        setRouteData(null);
+      }
+      if (target === 'end') {
+        setEndCoords({ latitude, longitude });
+        setRouteData(null);
+      }
+      if (target === 'report') setReportForm((prev) => ({ ...prev, latitude, longitude }));
+      setFocusPoint({ latitude: Number(latitude), longitude: Number(longitude) });
+    } catch (err) {
+      if (target === 'report') {
+        setReportStatus({ type: 'error', text: err.message });
+      } else {
+        setRouteError(err.message);
+      }
+    }
+  }
+
+  async function handleSearchLocation(target) {
+    const query =
+      target === 'start' ? startPlaceQuery : target === 'end' ? endPlaceQuery : reportPlaceQuery;
+    if (!query.trim()) return;
+    setRouteError('');
+    setReportStatus({ type: '', text: '' });
+    try {
+      const found = await searchPlaceCoordinates(query);
+      if (target === 'start') {
+        setStartCoords({ latitude: found.latitude, longitude: found.longitude });
+        setRouteData(null);
+      }
+      if (target === 'end') {
+        setEndCoords({ latitude: found.latitude, longitude: found.longitude });
+        setRouteData(null);
+      }
+      if (target === 'report') {
+        setReportForm((prev) => ({ ...prev, latitude: found.latitude, longitude: found.longitude }));
+        setDetectedAddress(`Found: ${found.displayName}`);
+      }
+      setFocusPoint({ latitude: Number(found.latitude), longitude: Number(found.longitude) });
+    } catch (err) {
+      if (target === 'report') {
+        setReportStatus({ type: 'error', text: err.message });
+      } else {
+        setRouteError(err.message);
+      }
+    }
   }
 
   function handleRouteToShelter(shelter) {
     setEndCoords({ latitude: String(shelter.latitude), longitude: String(shelter.longitude) });
+    setFocusPoint({ latitude: shelter.latitude, longitude: shelter.longitude });
+    setRouteData(null);
+    setRouteError('');
+    setPickMode(null);
     setTab(TABS[0]);
   }
 
@@ -220,6 +362,11 @@ export default function Dashboard() {
       ? { latitude: Number(endCoords.latitude), longitude: Number(endCoords.longitude) }
       : null;
 
+  const parsedReport =
+    Number.isFinite(Number(reportForm.latitude)) && Number.isFinite(Number(reportForm.longitude))
+      ? { latitude: Number(reportForm.latitude), longitude: Number(reportForm.longitude) }
+      : null;
+
   return (
     <main className="mx-auto max-w-6xl px-4 py-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -300,17 +447,48 @@ export default function Dashboard() {
               </div>
 
               <form onSubmit={handleCalculateRoute}>
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-1">
                   <span className="text-xs font-bold text-slate-600">Start coordinates</span>
+                  <div className="flex gap-1">
+                    <button
+                      type="button"
+                      onClick={() => handleGpsFor('start')}
+                      className="inline-flex items-center gap-1 rounded bg-slate-100 px-2 py-0.5 text-xs font-bold text-navy hover:bg-slate-200"
+                    >
+                      <LocateFixed size={12} /> GPS
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPickMode(pickMode === 'start' ? null : 'start')}
+                      className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs font-bold ${
+                        pickMode === 'start' ? 'bg-navy text-warn' : 'bg-slate-100 text-navy'
+                      }`}
+                    >
+                      <MapPin size={12} />
+                      {pickMode === 'start' ? 'Click map...' : 'Pick'}
+                    </button>
+                  </div>
+                </div>
+                <div className="mt-1 flex gap-1">
+                  <input
+                    type="text"
+                    placeholder="Search place to set Start..."
+                    className="w-full rounded-lg border border-slate-300 px-2 py-1 text-xs text-navy"
+                    value={startPlaceQuery}
+                    onChange={(e) => setStartPlaceQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleSearchLocation('start');
+                      }
+                    }}
+                  />
                   <button
                     type="button"
-                    onClick={() => setPickMode(pickMode === 'start' ? null : 'start')}
-                    className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs font-bold ${
-                      pickMode === 'start' ? 'bg-navy text-warn' : 'bg-slate-100 text-navy'
-                    }`}
+                    onClick={() => handleSearchLocation('start')}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-navy px-2.5 py-1 text-xs font-bold text-white"
                   >
-                    <MapPin size={12} />
-                    {pickMode === 'start' ? 'Click map...' : 'Pick'}
+                    <Search size={12} /> Find
                   </button>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
@@ -320,7 +498,10 @@ export default function Dashboard() {
                     required
                     className={field}
                     value={startCoords.latitude}
-                    onChange={(e) => setStartCoords({ ...startCoords, latitude: e.target.value })}
+                    onChange={(e) => {
+                      setStartCoords({ ...startCoords, latitude: e.target.value });
+                      setRouteData(null);
+                    }}
                     placeholder="Start Lat"
                   />
                   <input
@@ -329,7 +510,10 @@ export default function Dashboard() {
                     required
                     className={field}
                     value={startCoords.longitude}
-                    onChange={(e) => setStartCoords({ ...startCoords, longitude: e.target.value })}
+                    onChange={(e) => {
+                      setStartCoords({ ...startCoords, longitude: e.target.value });
+                      setRouteData(null);
+                    }}
                     placeholder="Start Lng"
                   />
                 </div>
@@ -338,15 +522,24 @@ export default function Dashboard() {
                   Quick-select shelter destination
                   <select
                     className={field}
-                    defaultValue=""
+                    value={
+                      shelters.find(
+                        (s) =>
+                          Number(s.latitude).toFixed(4) === Number(endCoords.latitude).toFixed(4) &&
+                          Number(s.longitude).toFixed(4) === Number(endCoords.longitude).toFixed(4)
+                      )?.id || ''
+                    }
                     onChange={(e) => {
                       const s = shelters.find((x) => x.id === e.target.value);
-                      if (s) setEndCoords({ latitude: String(s.latitude), longitude: String(s.longitude) });
+                      if (s) {
+                        setEndCoords({ latitude: String(s.latitude), longitude: String(s.longitude) });
+                        setFocusPoint({ latitude: s.latitude, longitude: s.longitude });
+                        setRouteData(null);
+                        setRouteError('');
+                      }
                     }}
                   >
-                    <option value="" disabled>
-                      Choose shelter ({shelters.length})...
-                    </option>
+                    <option value="">Choose shelter ({shelters.length})...</option>
                     {shelters.map((s) => (
                       <option key={s.id} value={s.id}>
                         {s.name} ({s.status}, {s.available_capacity} beds)
@@ -355,7 +548,7 @@ export default function Dashboard() {
                   </select>
                 </label>
 
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-1">
                   <span className="text-xs font-bold text-slate-600">Destination coordinates</span>
                   <button
                     type="button"
@@ -368,6 +561,28 @@ export default function Dashboard() {
                     {pickMode === 'end' ? 'Click map...' : 'Pick'}
                   </button>
                 </div>
+                <div className="mt-1 flex gap-1">
+                  <input
+                    type="text"
+                    placeholder="Search place to set Destination..."
+                    className="w-full rounded-lg border border-slate-300 px-2 py-1 text-xs text-navy"
+                    value={endPlaceQuery}
+                    onChange={(e) => setEndPlaceQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleSearchLocation('end');
+                      }
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleSearchLocation('end')}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-navy px-2.5 py-1 text-xs font-bold text-white"
+                  >
+                    <Search size={12} /> Find
+                  </button>
+                </div>
                 <div className="grid grid-cols-2 gap-2">
                   <input
                     type="number"
@@ -375,7 +590,10 @@ export default function Dashboard() {
                     required
                     className={field}
                     value={endCoords.latitude}
-                    onChange={(e) => setEndCoords({ ...endCoords, latitude: e.target.value })}
+                    onChange={(e) => {
+                      setEndCoords({ ...endCoords, latitude: e.target.value });
+                      setRouteData(null);
+                    }}
                     placeholder="End Lat"
                   />
                   <input
@@ -384,7 +602,10 @@ export default function Dashboard() {
                     required
                     className={field}
                     value={endCoords.longitude}
-                    onChange={(e) => setEndCoords({ ...endCoords, longitude: e.target.value })}
+                    onChange={(e) => {
+                      setEndCoords({ ...endCoords, longitude: e.target.value });
+                      setRouteData(null);
+                    }}
                     placeholder="End Lng"
                   />
                 </div>
@@ -469,17 +690,50 @@ export default function Dashboard() {
                 </select>
               </label>
 
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-slate-600">Location</span>
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-xs font-bold text-slate-600">
+                  Location {autoLocating ? '(auto-detecting...)' : '(auto-detected)'}
+                </span>
+                <div className="flex gap-1">
+                  <button
+                    type="button"
+                    onClick={() => handleGpsFor('report')}
+                    className="inline-flex items-center gap-1 rounded bg-slate-100 px-2 py-0.5 text-xs font-bold text-navy hover:bg-slate-200"
+                  >
+                    <LocateFixed size={12} /> GPS
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPickMode(pickMode === 'report' ? null : 'report')}
+                    className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs font-bold ${
+                      pickMode === 'report' ? 'bg-navy text-warn' : 'bg-slate-100 text-navy'
+                    }`}
+                  >
+                    <MapPin size={12} />
+                    {pickMode === 'report' ? 'Click map...' : 'Pick on map'}
+                  </button>
+                </div>
+              </div>
+              <div className="mt-1 flex gap-1">
+                <input
+                  type="text"
+                  placeholder="Search street or area..."
+                  className="w-full rounded-lg border border-slate-300 px-2 py-1 text-xs text-navy"
+                  value={reportPlaceQuery}
+                  onChange={(e) => setReportPlaceQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleSearchLocation('report');
+                    }
+                  }}
+                />
                 <button
                   type="button"
-                  onClick={() => setPickMode(pickMode === 'report' ? null : 'report')}
-                  className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs font-bold ${
-                    pickMode === 'report' ? 'bg-navy text-warn' : 'bg-slate-100 text-navy'
-                  }`}
+                  onClick={() => handleSearchLocation('report')}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-navy px-2.5 py-1 text-xs font-bold text-white"
                 >
-                  <MapPin size={12} />
-                  {pickMode === 'report' ? 'Click map...' : 'Pick on map'}
+                  <Search size={12} /> Find
                 </button>
               </div>
               <div className="grid grid-cols-2 gap-2">
@@ -500,6 +754,11 @@ export default function Dashboard() {
                   onChange={(e) => setReportForm({ ...reportForm, longitude: e.target.value })}
                 />
               </div>
+              {detectedAddress && (
+                <p className="-mt-1 mb-2 rounded bg-slate-100 px-2 py-1.5 text-[11px] font-medium text-slate-700">
+                  {detectedAddress}
+                </p>
+              )}
 
               <label className="text-xs font-bold text-slate-600">
                 Description
@@ -523,8 +782,8 @@ export default function Dashboard() {
                 />
               </label>
 
-              <button type="submit" className="w-full rounded-lg bg-alert py-3 font-bold text-white">
-                Send report
+              <button type="submit" className="w-full rounded-lg bg-alert py-3 font-bold text-white hover:brightness-110">
+                Save & Send Report
               </button>
 
               {reportStatus.text && (
@@ -548,6 +807,8 @@ export default function Dashboard() {
             routeData={tab === TABS[0] ? routeData : null}
             startPoint={tab === TABS[0] ? parsedStart : null}
             endPoint={tab === TABS[0] ? parsedEnd : null}
+            reportPoint={tab === TABS[1] ? parsedReport : null}
+            focusPoint={focusPoint}
             pickMode={pickMode}
             onMapPick={handleMapPick}
             onRouteToShelter={handleRouteToShelter}

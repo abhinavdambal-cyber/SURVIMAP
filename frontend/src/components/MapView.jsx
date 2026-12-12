@@ -32,12 +32,44 @@ function escapeHtml(text) {
     .replace(/"/g, '&quot;');
 }
 
+function createTeardropPin(fillColor, innerSvg, size = 34) {
+  const height = Math.round(size * 1.3);
+  return L.divIcon({
+    className: '',
+    iconSize: [size, height],
+    iconAnchor: [size / 2, height],
+    popupAnchor: [0, -height + 4],
+    tooltipAnchor: [0, -height + 4],
+    html: `<svg width="${size}" height="${height}" viewBox="0 0 32 42" xmlns="http://www.w3.org/2000/svg" style="filter:drop-shadow(0 2px 4px rgba(0,0,0,0.45));display:block;">
+      <path d="M16 1C7.7 1 1 7.7 1 16c0 10.7 15 25 15 25s15-14.3 15-25C31 7.7 24.3 1 16 1z" fill="${fillColor}" stroke="#ffffff" stroke-width="2.2"/>
+      ${innerSvg}
+    </svg>`,
+  });
+}
+
+function createHazardPin(fillColor) {
+  return L.divIcon({
+    className: '',
+    iconSize: [32, 32],
+    iconAnchor: [16, 30],
+    popupAnchor: [0, -28],
+    tooltipAnchor: [0, -28],
+    html: `<svg width="32" height="32" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg" style="filter:drop-shadow(0 2px 4px rgba(0,0,0,0.45));display:block;">
+      <path d="M16 2 L30 28 H2 Z" fill="${fillColor}" stroke="#ffffff" stroke-width="2.2" stroke-linejoin="round"/>
+      <rect x="14.6" y="11" width="2.8" height="8" rx="1.2" fill="#ffffff"/>
+      <circle cx="16" cy="23" r="1.6" fill="#ffffff"/>
+    </svg>`,
+  });
+}
+
 export default function MapView({
   shelters = [],
   hazards = [],
   routeData = null,
   startPoint = null,
   endPoint = null,
+  reportPoint = null,
+  focusPoint = null,
   pickMode = null,
   onMapPick,
   onRouteToShelter,
@@ -182,13 +214,15 @@ export default function MapView({
             ? '#b45309'
             : '#64748b';
 
-      const marker = L.circleMarker([shelter.latitude, shelter.longitude], {
-        radius: 10,
-        fillColor: color,
-        color: '#ffffff',
-        weight: 2.5,
-        opacity: 1,
-        fillOpacity: 0.95,
+      const shelterPin = createTeardropPin(
+        color,
+        '<path d="M16 9l-6.5 5.5H12v6h8v-6h2.5L16 9z" fill="#ffffff"/>',
+        32
+      );
+
+      const marker = L.marker([shelter.latitude, shelter.longitude], {
+        icon: shelterPin,
+        title: shelter.name,
       });
 
       const popupEl = document.createElement('div');
@@ -240,12 +274,9 @@ export default function MapView({
         weight: 1.5,
       }).addTo(layer);
 
-      L.circleMarker([hazard.latitude, hazard.longitude], {
-        radius: 8,
-        fillColor: color,
-        color: '#ffffff',
-        weight: 2,
-        fillOpacity: 1,
+      L.marker([hazard.latitude, hazard.longitude], {
+        icon: createHazardPin(color),
+        title: hazard.title,
       })
         .bindPopup(
           `<div style="min-width:185px;color:#0a1a2f;">
@@ -260,36 +291,62 @@ export default function MapView({
     }
   }, [hazards]);
 
-  // Render start & destination pins
+  // Render start, destination, and report pins
   useEffect(() => {
     const layer = layersRef.current.pins;
     if (!layer) return;
     layer.clearLayers();
 
     if (startPoint) {
-      L.circleMarker([startPoint.latitude, startPoint.longitude], {
-        radius: 8,
-        fillColor: '#1d4ed8',
-        color: '#ffffff',
-        weight: 3,
-        fillOpacity: 1,
+      L.marker([startPoint.latitude, startPoint.longitude], {
+        zIndexOffset: 1000,
+        icon: createTeardropPin(
+          '#1d4ed8',
+          '<text x="16" y="20" text-anchor="middle" font-family="Inter,Arial,sans-serif" font-size="12" font-weight="900" fill="#ffffff">A</text>',
+          32
+        ),
       })
-        .bindTooltip('Start', { direction: 'top' })
+        .bindTooltip('Start (A)', { direction: 'top' })
         .addTo(layer);
     }
 
     if (endPoint) {
-      L.circleMarker([endPoint.latitude, endPoint.longitude], {
-        radius: 8,
-        fillColor: '#7c3aed',
-        color: '#ffffff',
-        weight: 3,
-        fillOpacity: 1,
+      L.marker([endPoint.latitude, endPoint.longitude], {
+        zIndexOffset: 1000,
+        icon: createTeardropPin(
+          '#7c3aed',
+          '<text x="16" y="20" text-anchor="middle" font-family="Inter,Arial,sans-serif" font-size="12" font-weight="900" fill="#ffffff">B</text>',
+          32
+        ),
       })
-        .bindTooltip('Destination', { direction: 'top' })
+        .bindTooltip('Destination (B)', { direction: 'top' })
         .addTo(layer);
     }
-  }, [startPoint, endPoint]);
+
+    if (reportPoint) {
+      L.marker([reportPoint.latitude, reportPoint.longitude], {
+        zIndexOffset: 1000,
+        icon: createTeardropPin(
+          '#e5322d',
+          '<path d="M16 10v10M11 15h10" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round"/>',
+          34
+        ),
+      })
+        .bindTooltip('Pinned Report Location', { direction: 'top' })
+        .addTo(layer);
+    }
+  }, [startPoint, endPoint, reportPoint]);
+
+  // Pan map smoothly when user updates location via GPS or Search
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !focusPoint) return;
+    if (Number.isFinite(focusPoint.latitude) && Number.isFinite(focusPoint.longitude)) {
+      map.setView([focusPoint.latitude, focusPoint.longitude], Math.max(map.getZoom(), 15), {
+        animate: true,
+      });
+    }
+  }, [focusPoint]);
 
   // Render verified Dijkstra safe route polyline
   useEffect(() => {
@@ -379,16 +436,16 @@ export default function MapView({
 
       <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 border-t border-slate-200 px-4 py-3 text-xs font-semibold text-slate-700">
         <span className="flex items-center gap-1.5">
-          <span className="inline-block size-3 rounded-full bg-[#1fa463]" /> Open shelter
+          <span className="inline-block size-3 rounded-t-full rounded-bl-full rotate-[-45deg] bg-[#1fa463]" /> Shelter Pin
         </span>
         <span className="flex items-center gap-1.5">
-          <span className="inline-block size-3 rounded-full bg-[#b45309]" /> Full shelter
+          <span className="inline-block size-0 border-x-[6px] border-b-[11px] border-x-transparent border-b-[#e5322d]" /> Hazard Warning
         </span>
         <span className="flex items-center gap-1.5">
-          <span className="inline-block size-3 rounded-full bg-[#e5322d]" /> Critical hazard zone
+          <span className="inline-block size-3 rounded-t-full rounded-bl-full rotate-[-45deg] bg-[#1d4ed8]" /> Start (A)
         </span>
         <span className="flex items-center gap-1.5">
-          <span className="inline-block size-3 rounded-full bg-[#f59e0b]" /> Medium/High hazard
+          <span className="inline-block size-3 rounded-t-full rounded-bl-full rotate-[-45deg] bg-[#7c3aed]" /> Destination (B)
         </span>
         <span className="flex items-center gap-1.5">
           <span className="inline-block w-5 border-t-4 border-dashed border-[#1fa463]" /> Verified Dijkstra route

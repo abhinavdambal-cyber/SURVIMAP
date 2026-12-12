@@ -55,6 +55,46 @@ p {
   }
 }
 
+button,
+a,
+input,
+select,
+label {
+  touch-action: manipulation;
+}
+
+.skip {
+  position: fixed;
+  left: 0.75rem;
+  top: -5rem;
+  z-index: 100;
+  background: white;
+  color: var(--color-navy);
+  padding: 0.75rem 1rem;
+  border-radius: 0.5rem;
+  font-weight: 700;
+}
+
+.skip:focus {
+  top: 0.75rem;
+}
+
+@media (pointer: coarse) {
+  button,
+  select,
+  input:not([type='checkbox']) {
+    min-height: 44px;
+  }
+  button {
+    min-width: 44px;
+  }
+  input:not([type='checkbox']),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;

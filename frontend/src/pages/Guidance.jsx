@@ -1,22 +1,22 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, Phone, LocateFixed, Siren } from 'lucide-react';
+import { ArrowLeft, Phone, LocateFixed, Siren, CheckCircle2, Search } from 'lucide-react';
 import { contacts } from '../data';
 import { api } from '../services/api';
+import { getBrowserLocation, searchPlaceCoordinates } from '../utils/geolocation';
 
 const steps = [
-  ['Get to higher ground', 'Go to an upper floor or a sturdy roof. Avoid closed attics where water can trap you.'],
-  ['Call 112', 'Say where you are, how many people are with you and who is hurt.'],
-  ['Stay out of flood water', 'Do not walk, swim or drive through it.'],
-  ['Stay clear of electricity', 'Switch off mains power only if you are dry and can reach it safely.'],
-  ['Signal rescuers', 'Use a torch, whistle or bright cloth.'],
+  ['1. Get to higher ground', 'Go to an upper floor or sturdy roof. Avoid closed attics where water can trap you.'],
+  ['2. Stay out of flood water', 'Do not walk, swim, or drive through moving water.'],
+  ['3. Stay clear of electricity', 'Switch off mains power only if you are dry and can reach it safely.'],
+  ['4. Signal rescuers', 'Use a torch, whistle, or bright cloth from a window or roof.'],
 ];
-const nav = 'flex-1 rounded-xl py-3 font-bold disabled:cursor-not-allowed disabled:opacity-40';
 
 export default function Guidance() {
-  const [step, setStep] = useState(0);
   const [status, setStatus] = useState('');
   const [mapLink, setMapLink] = useState('');
+  const [placeQuery, setPlaceQuery] = useState('');
+  const [searchingPlace, setSearchingPlace] = useState(false);
   const [sosForm, setSosForm] = useState({
     user_name: '',
     phone_number: '',
@@ -27,25 +27,38 @@ export default function Guidance() {
   const [sosFeedback, setSosFeedback] = useState({ type: '', text: '' });
   const [sending, setSending] = useState(false);
 
-  const last = step === steps.length - 1;
-
-  const locate = () => {
-    if (!navigator.geolocation) {
-      return setStatus('Location is not available. Tell the operator a nearby landmark.');
-    }
-    setStatus('Finding your location…');
+  const locate = async () => {
+    setStatus('Finding your GPS location…');
     setMapLink('');
-    navigator.geolocation.getCurrentPosition(
-      ({ coords }) => {
-        const lat = coords.latitude.toFixed(6);
-        const lng = coords.longitude.toFixed(6);
-        setSosForm((prev) => ({ ...prev, latitude: lat, longitude: lng }));
-        setStatus(`Your location: ${lat}, ${lng}. Filled into the SOS form below.`);
-        setMapLink(`https://maps.google.com/?q=${lat},${lng}`);
-      },
-      () => setStatus('Could not get your location. Tell the operator a nearby landmark.'),
-      { enableHighAccuracy: true, timeout: 10000 }
-    );
+    try {
+      const { latitude, longitude } = await getBrowserLocation();
+      setSosForm((prev) => ({ ...prev, latitude, longitude }));
+      setStatus(`Location updated (${latitude}, ${longitude}) in your SOS form.`);
+      setMapLink(`https://maps.google.com/?q=${latitude},${longitude}`);
+    } catch (err) {
+      setStatus(err.message);
+    }
+  };
+
+  const handlePlaceSearch = async () => {
+    if (!placeQuery.trim()) return;
+    setSearchingPlace(true);
+    setStatus('');
+    setMapLink('');
+    try {
+      const found = await searchPlaceCoordinates(placeQuery);
+      setSosForm((prev) => ({
+        ...prev,
+        latitude: found.latitude,
+        longitude: found.longitude,
+      }));
+      setStatus(`Location updated to: ${found.displayName} (${found.latitude}, ${found.longitude})`);
+      setMapLink(`https://maps.google.com/?q=${found.latitude},${found.longitude}`);
+    } catch (err) {
+      setStatus(err.message);
+    } finally {
+      setSearchingPlace(false);
+    }
   };
 
   async function handleSendSos(e) {
@@ -62,7 +75,7 @@ export default function Guidance() {
       });
       setSosFeedback({
         type: 'success',
-        text: res.message || 'SOS alert sent to SURVIMAP control room!',
+        text: res.message || 'SOS saved and sent to the SURVIMAP rescue team!',
       });
       setSosForm((prev) => ({ ...prev, message: '' }));
     } catch (err) {
@@ -73,153 +86,190 @@ export default function Guidance() {
   }
 
   return (
-    <main className="mx-auto max-w-2xl px-4 pb-8 pt-6">
-      <Link to="/" className="inline-flex items-center gap-2 text-white/75 hover:text-warn">
-        <ArrowLeft size={18} />
-        Back to home
-      </Link>
-      <h1 className="mt-6 text-3xl font-black tracking-tight sm:text-4xl">Emergency guidance</h1>
-      <p className="mt-2 text-warn">Follow these steps immediately and call 112 in life-threatening situations.</p>
+    <main className="mx-auto max-w-2xl px-4 pb-12 pt-6">
+      <div className="flex items-center justify-between gap-3">
+        <Link to="/" className="inline-flex items-center gap-2 text-white/80 hover:text-warn">
+          <ArrowLeft size={18} />
+          Back to home
+        </Link>
+        <Link to="/dashboard?tab=route" className="text-sm font-bold text-warn hover:underline">
+          Find Safe Route →
+        </Link>
+      </div>
 
-      <p className="mt-6 font-semibold">
-        Step {step + 1} of {steps.length}
+      <h1 className="mt-5 text-3xl font-black tracking-tight sm:text-4xl">SAVE ME — Emergency Help</h1>
+      <p className="mt-1 text-sm text-warn">
+        Call 112 right away if life is in danger, or send your location to the SURVIMAP rescue desk below.
       </p>
-      <div
-        role="progressbar"
-        aria-label="Guidance progress"
-        aria-valuemin={1}
-        aria-valuemax={steps.length}
-        aria-valuenow={step + 1}
-        className="mt-2 h-3 rounded-full bg-white/15"
-      >
-        <div
-          className="h-full rounded-full bg-warn transition-all"
-          style={{ width: `${((step + 1) / steps.length) * 100}%` }}
-        />
-      </div>
 
-      <div aria-live="polite" className="mt-4 min-h-52 rounded-2xl bg-white p-6 text-navy shadow-xl sm:p-8">
-        <h2 className="text-2xl font-black sm:text-3xl">{steps[step][0]}</h2>
-        <p className="mt-3 text-lg leading-relaxed">{steps[step][1]}</p>
-      </div>
-
-      <div className="mt-3 flex gap-3">
-        <button
-          className={`${nav} border border-white/40`}
-          disabled={step === 0}
-          onClick={() => setStep(step - 1)}
+      {/* Primary immediate actions at the very top */}
+      <div className="mt-5 grid gap-3 sm:grid-cols-2">
+        <a
+          href="tel:112"
+          className="flex items-center justify-center gap-3 rounded-2xl bg-alert py-4 text-xl font-black text-white shadow-lg hover:brightness-110"
         >
-          Previous
-        </button>
-        <button
-          className={`${nav} bg-white text-navy`}
-          onClick={() => setStep(last ? 0 : step + 1)}
-        >
-          {last ? 'Start again' : 'Next'}
-        </button>
-      </div>
-
-      <div className="mt-8 grid grid-cols-2 gap-3">
-        {contacts.slice(1).map(([n, num]) => (
-          <a key={num} href={`tel:${num}`} className="rounded-xl bg-coal p-4 text-center font-bold">
-            {n} {num}
-          </a>
-        ))}
-      </div>
-
-      <button
-        onClick={locate}
-        className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl border border-white/40 py-4 font-bold"
-      >
-        <LocateFixed />
-        Show my location
-      </button>
-      <p role="status" className="mt-2 text-sm">
-        {status}
-      </p>
-      {mapLink && (
-        <a href={mapLink} target="_blank" rel="noreferrer" className="text-sm text-warn underline">
-          Open in Google Maps
+          <Phone size={22} />
+          Call 112 Now
         </a>
+        <button
+          type="button"
+          onClick={locate}
+          className="flex items-center justify-center gap-2 rounded-2xl border-2 border-warn bg-coal py-4 text-base font-bold text-warn hover:bg-slate-800"
+        >
+          <LocateFixed size={20} />
+          Get My GPS Location
+        </button>
+      </div>
+
+      {status && (
+        <p role="status" className="mt-3 rounded-lg bg-coal p-3 text-sm font-semibold text-white">
+          {status}{' '}
+          {mapLink && (
+            <a href={mapLink} target="_blank" rel="noreferrer" className="ml-2 text-warn underline">
+              Open in Maps
+            </a>
+          )}
+        </p>
       )}
 
-      <form onSubmit={handleSendSos} className="mt-8 rounded-2xl bg-white p-6 text-navy shadow-xl">
+      {/* Straight-to-the-point SOS Form */}
+      <form onSubmit={handleSendSos} className="mt-5 rounded-2xl bg-white p-6 text-navy shadow-xl">
         <h2 className="flex items-center gap-2 text-xl font-black text-alert">
-          <Siren size={22} /> Send SOS Alert to SURVIMAP Control Room
+          <Siren size={22} /> Send SOS Alert Now
         </h2>
+        <p className="mt-1 text-xs text-slate-600">
+          Your name, phone, and location are saved immediately for rescue responders.
+        </p>
+
         <div className="mt-4 space-y-3">
-          <input
-            required
-            placeholder="Your name"
-            className="w-full rounded-lg border border-slate-300 p-2.5"
-            value={sosForm.user_name}
-            onChange={(e) => setSosForm({ ...sosForm, user_name: e.target.value })}
-          />
-          <input
-            required
-            placeholder="Phone number (e.g. +91-9876543210)"
-            className="w-full rounded-lg border border-slate-300 p-2.5"
-            value={sosForm.phone_number}
-            onChange={(e) => setSosForm({ ...sosForm, phone_number: e.target.value })}
-          />
-          <div className="grid grid-cols-2 gap-2">
-            <input
-              required
-              type="number"
-              step="any"
-              placeholder="Latitude"
-              className="w-full rounded-lg border border-slate-300 p-2.5"
-              value={sosForm.latitude}
-              onChange={(e) => setSosForm({ ...sosForm, latitude: e.target.value })}
-            />
-            <input
-              required
-              type="number"
-              step="any"
-              placeholder="Longitude"
-              className="w-full rounded-lg border border-slate-300 p-2.5"
-              value={sosForm.longitude}
-              onChange={(e) => setSosForm({ ...sosForm, longitude: e.target.value })}
-            />
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="block text-xs font-bold text-slate-700">
+              Your Name
+              <input
+                required
+                placeholder="e.g. Asha Rao"
+                className="mt-1 w-full rounded-lg border border-slate-300 p-2.5 text-sm"
+                value={sosForm.user_name}
+                onChange={(e) => setSosForm({ ...sosForm, user_name: e.target.value })}
+              />
+            </label>
+            <label className="block text-xs font-bold text-slate-700">
+              Phone Number
+              <input
+                required
+                placeholder="+91-9876543210"
+                className="mt-1 w-full rounded-lg border border-slate-300 p-2.5 text-sm"
+                value={sosForm.phone_number}
+                onChange={(e) => setSosForm({ ...sosForm, phone_number: e.target.value })}
+              />
+            </label>
           </div>
-          <textarea
-            required
-            rows={3}
-            placeholder="Describe your emergency, number of people, and floor/landmark..."
-            className="w-full rounded-lg border border-slate-300 p-2.5"
-            value={sosForm.message}
-            onChange={(e) => setSosForm({ ...sosForm, message: e.target.value })}
-          />
+
+          <div className="flex gap-2">
+            <input
+              type="text"
+              placeholder="Search landmark or area (e.g. Hubballi Station)..."
+              className="w-full rounded-lg border border-slate-300 p-2.5 text-sm"
+              value={placeQuery}
+              onChange={(e) => setPlaceQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handlePlaceSearch();
+                }
+              }}
+            />
+            <button
+              type="button"
+              onClick={handlePlaceSearch}
+              disabled={searchingPlace}
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-navy px-3 py-2 text-xs font-bold text-white hover:brightness-110 disabled:opacity-50"
+            >
+              <Search size={14} />
+              {searchingPlace ? '...' : 'Find'}
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <label className="block text-xs font-bold text-slate-700">
+              Latitude
+              <input
+                required
+                type="number"
+                step="any"
+                className="mt-1 w-full rounded-lg border border-slate-300 p-2.5 text-sm"
+                value={sosForm.latitude}
+                onChange={(e) => setSosForm({ ...sosForm, latitude: e.target.value })}
+              />
+            </label>
+            <label className="block text-xs font-bold text-slate-700">
+              Longitude
+              <input
+                required
+                type="number"
+                step="any"
+                className="mt-1 w-full rounded-lg border border-slate-300 p-2.5 text-sm"
+                value={sosForm.longitude}
+                onChange={(e) => setSosForm({ ...sosForm, longitude: e.target.value })}
+              />
+            </label>
+          </div>
+
+          <label className="block text-xs font-bold text-slate-700">
+            What help do you need?
+            <textarea
+              required
+              rows={3}
+              placeholder="e.g. 4 people stranded on ground floor near main road, water rising."
+              className="mt-1 w-full rounded-lg border border-slate-300 p-2.5 text-sm"
+              value={sosForm.message}
+              onChange={(e) => setSosForm({ ...sosForm, message: e.target.value })}
+            />
+          </label>
+
           <button
             type="submit"
             disabled={sending}
-            className="w-full rounded-xl bg-alert py-3 font-black text-white disabled:opacity-50"
+            className="w-full rounded-xl bg-alert py-3.5 text-base font-black text-white hover:brightness-110 disabled:opacity-50"
           >
-            {sending ? 'Sending SOS...' : 'Send SOS Request'}
+            {sending ? 'Sending & Saving SOS...' : 'Save & Send SOS Alert'}
           </button>
+
           {sosFeedback.text && (
             <p
-              className={`rounded-lg p-2.5 text-sm font-bold ${
+              role="status"
+              className={`flex items-center gap-2 rounded-lg p-3 text-sm font-bold ${
                 sosFeedback.type === 'error'
                   ? 'bg-alert/15 text-red-700'
                   : 'bg-safe/15 text-green-800'
               }`}
             >
+              {sosFeedback.type === 'success' && <CheckCircle2 size={18} />}
               {sosFeedback.text}
             </p>
           )}
         </div>
       </form>
 
-      <div className="mt-6 py-3">
-        <a
-          href="tel:112"
-          className="flex items-center justify-center gap-3 rounded-2xl bg-alert py-4 text-2xl font-black"
-        >
-          <Phone />
-          Call 112 now
-        </a>
-      </div>
+      {/* Quick safety checklist right below */}
+      <section className="mt-6 rounded-2xl bg-coal p-5">
+        <h2 className="text-lg font-black text-warn">Quick Flood Safety Checklist</h2>
+        <div className="mt-3 space-y-2.5">
+          {steps.map(([title, desc]) => (
+            <div key={title} className="rounded-xl bg-navy/70 p-3">
+              <p className="font-bold text-white">{title}</p>
+              <p className="text-sm text-white/75">{desc}</p>
+            </div>
+          ))}
+        </div>
+        <div className="mt-4 grid grid-cols-2 gap-3">
+          {contacts.slice(1).map(([n, num]) => (
+            <a key={num} href={`tel:${num}`} className="rounded-xl bg-navy p-3 text-center text-sm font-bold hover:text-warn">
+              Call {n}: {num}
+            </a>
+          ))}
+        </div>
+      </section>
     </main>
   );
 }

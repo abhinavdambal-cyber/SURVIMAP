@@ -698,7 +698,9 @@ export default function Dashboard() {
                 </button>
               </div>
 
-            <form onSubmit={handleSubmitReport} className="mt-1">
+              <form onSubmit={handleSubmitReport} className="mt-1">
+                <label className="text-xs font-bold text-slate-600">
+                  Hazard type
                 <select
                   className={field}
                   value={reportForm.hazard_type}
@@ -836,6 +838,7 @@ export default function Dashboard() {
                 </p>
               )}
             </form>
+            </div>
           )}
 
           <MapView

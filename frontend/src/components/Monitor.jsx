@@ -88,7 +88,14 @@ export default function Monitor() {
         label ? Promise.resolve(label) : reverseGeocode(lat, lng).catch(() => ''),
       ]);
 
-      if (addr) setLocationName(addr);
+      if (addr) {
+        setLocationName(addr);
+        const shortLabel = addr.split(',').slice(0, 2).join(',').trim();
+        try {
+          localStorage.setItem('sm-location-label', shortLabel);
+          window.dispatchEvent(new CustomEvent('sm-location-updated', { detail: shortLabel }));
+        } catch {}
+      }
       if (weatherRes.ok) {
         const json = await weatherRes.json();
         if (json?.current) {

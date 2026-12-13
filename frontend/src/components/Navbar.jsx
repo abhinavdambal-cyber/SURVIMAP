@@ -6,6 +6,17 @@ import { links } from '../data'
 export default function Navbar() {
   const [open, setOpen] = useState(false)
   const [solid, setSolid] = useState(false)
+  const [locationLabel, setLocationLabel] = useState(
+    () => localStorage.getItem('sm-location-label') || 'Locating...'
+  );
+
+  useEffect(() => {
+    const onUpdate = (e) => {
+      if (e.detail) setLocationLabel(e.detail);
+    };
+    window.addEventListener('sm-location-updated', onUpdate);
+    return () => window.removeEventListener('sm-location-updated', onUpdate);
+  }, []);
   useEffect(() => {
     if (!open) return;
     const onKey = (e) => e.key === 'Escape' && setOpen(false);
@@ -57,9 +68,9 @@ export default function Navbar() {
           >
             Dashboard
           </Link>
-          <span className="hidden items-center gap-1 text-xs text-white/85 md:flex">
-            <MapPin size={14} className="text-alert" />
-            Hubballi
+          <span className="hidden max-w-[140px] truncate items-center gap-1 text-xs text-white/85 md:flex">
+            <MapPin size={14} className="shrink-0 text-alert" />
+            <span className="truncate">{locationLabel}</span>
           </span>
           <button
             className="lg:hidden"

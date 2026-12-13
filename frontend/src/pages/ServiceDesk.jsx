@@ -241,6 +241,14 @@ export default function ServiceDesk() {
             >
               <Share2 size={16} /> Share "I Am Safe" Status
             </button>
+            {people.length > 0 && (
+              <a
+                href={`sms:${people.map((p) => p.phone).join(',')}?body=${encodeURIComponent(safeText)}`}
+                className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl bg-navy py-2.5 text-xs font-bold text-white hover:brightness-110"
+              >
+                <MessageSquare size={15} /> Send Safe SMS to Added Contacts (No Internet)
+              </a>
+            )}
             {checkInMsg && (
               <p role="status" className="mt-2 rounded bg-slate-100 p-2 text-xs font-semibold text-navy">
                 {checkInMsg}

@@ -399,13 +399,6 @@ export default function Dashboard() {
           >
             <RefreshCw size={13} /> Refresh
           </button>
-          <span
-            className={`rounded-full px-3 py-1 text-sm font-bold ${
-              backendLive ? 'bg-safe text-white' : 'bg-alert text-white'
-            }`}
-          >
-            {backendLive ? 'API & Supabase Live' : 'Backend Offline'}
-          </span>
         </div>
       </div>
 

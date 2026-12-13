@@ -61,8 +61,7 @@ export default function ShelterConsole({ shelters, emergencyContacts = [], onRef
   return (
     <div className="space-y-6">
       <p className="text-sm text-white/80">
-        Updates save directly to Supabase via <code>PATCH /api/shelters/:id</code> and{' '}
-        <code>POST /api/shelters</code>.
+        Update available beds, shelter status, or add new relief centers below.
       </p>
 
       {message && <p className="rounded-lg bg-safe px-4 py-2 text-sm font-bold text-white">{message}</p>}

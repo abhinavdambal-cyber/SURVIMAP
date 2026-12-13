@@ -271,17 +271,66 @@ export default function Dashboard() {
     e.preventDefault();
     setRouteError('');
     setRouteLoading(true);
+    const sLat = Number(startCoords.latitude);
+    const sLng = Number(startCoords.longitude);
+    const eLat = Number(endCoords.latitude);
+    const eLng = Number(endCoords.longitude);
+
     try {
       const res = await api.calculateSafeRoute({
-        start_latitude: Number(startCoords.latitude),
-        start_longitude: Number(startCoords.longitude),
-        end_latitude: Number(endCoords.latitude),
-        end_longitude: Number(endCoords.longitude),
+        start_latitude: sLat,
+        start_longitude: sLng,
+        end_latitude: eLat,
+        end_longitude: eLng,
       });
       setRouteData(res.data);
     } catch (err) {
-      setRouteData(null);
-      setRouteError(err.message);
+      const isNetworkIssue =
+        !navigator.onLine || (err.message && err.message.includes('Cannot reach SURVIMAP backend'));
+      if (
+        isNetworkIssue &&
+        Number.isFinite(sLat) &&
+        Number.isFinite(sLng) &&
+        Number.isFinite(eLat) &&
+        Number.isFinite(eLng)
+      ) {
+        const toRad = (d) => (d * Math.PI) / 180;
+        const dLat = toRad(eLat - sLat);
+        const dLng = toRad(eLng - sLng);
+        const a =
+          Math.sin(dLat / 2) ** 2 +
+          Math.cos(toRad(sLat)) * Math.cos(toRad(eLat)) * Math.sin(dLng / 2) ** 2;
+        const meters = Math.round(6371000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+
+        setRouteData({
+          nodes: [
+            { id: 'offline-start', name: 'Start Location (Offline)', latitude: sLat, longitude: sLng },
+            { id: 'offline-end', name: 'Destination (Offline)', latitude: eLat, longitude: eLng },
+          ],
+          coordinates: [
+            { latitude: sLat, longitude: sLng },
+            { latitude: eLat, longitude: eLng },
+          ],
+          total_distance: meters,
+          total_distance_km: Number((meters / 1000).toFixed(2)),
+          safety_summary: {
+            verified_safe: false,
+            avoided_blocked_roads: 0,
+            avoided_critical_hazard_roads: 0,
+            warnings: [
+              {
+                id: 'offline-notice',
+                title: 'Offline Mode: Direct guidance only (road blockages not live)',
+                severity: 'medium',
+                distance_meters: 0,
+              },
+            ],
+          },
+        });
+      } else {
+        setRouteData(null);
+        setRouteError(err.message);
+      }
     } finally {
       setRouteLoading(false);
     }

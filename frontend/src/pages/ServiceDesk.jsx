@@ -11,26 +11,15 @@ import {
   UserPlus,
   Trash2,
   ShieldCheck,
-  Backpack,
   Share2,
 } from 'lucide-react';
 import useStored from '../useStored';
 import { api } from '../services/api';
 
-const DEFAULT_KIT = [
-  { id: 'k1', label: 'Drinking water (3+ liters per person)', done: false },
-  { id: 'k2', label: 'Charged power bank & phone cables', done: false },
-  { id: 'k3', label: 'Torch / flashlight & spare batteries', done: false },
-  { id: 'k4', label: 'First-aid kit & essential medicines', done: false },
-  { id: 'k5', label: 'ID & documents in waterproof bag', done: false },
-  { id: 'k6', label: 'Whistle & dry emergency food/snacks', done: false },
-];
-
 const box = 'rounded-xl bg-white p-4 text-navy shadow-sm';
 
 export default function ServiceDesk() {
   const [people, setPeople] = useStored('sm-extra-people', []);
-  const [kit, setKit] = useStored('sm-emergency-kit', DEFAULT_KIT);
   const [helplines, setHelplines] = useState([]);
   const [online, setOnline] = useState(navigator.onLine);
   const [copied, setCopied] = useState('');
@@ -81,10 +70,6 @@ export default function ServiceDesk() {
 
   const removePerson = (id) => setPeople(people.filter((p) => p.id !== id));
 
-  const toggleKit = (id) =>
-    setKit(kit.map((item) => (item.id === id ? { ...item, done: !item.done } : item)));
-
-  const kitDone = kit.filter((k) => k.done).length;
   const locationLabel = localStorage.getItem('sm-location-label') || 'my current area';
   const safeText = `SURVIMAP Safety Check-In: I am safe at ${locationLabel}.`;
 
@@ -254,40 +239,6 @@ export default function ServiceDesk() {
                 {checkInMsg}
               </p>
             )}
-          </div>
-
-          <div className={box}>
-            <div className="flex items-center justify-between">
-              <h2 className="flex items-center gap-2 text-lg font-black">
-                <Backpack size={20} className="text-amber-600" /> Emergency Survival Kit
-              </h2>
-              <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-bold">
-                {kitDone} / {kit.length} ready
-              </span>
-            </div>
-            <progress
-              className="mt-2 h-2 w-full"
-              max={kit.length}
-              value={kitDone}
-              aria-label="Emergency kit readiness"
-            />
-            <ul className="mt-3 space-y-2">
-              {kit.map((item) => (
-                <li key={item.id}>
-                  <label className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-slate-200 p-2.5 text-sm hover:bg-slate-50">
-                    <input
-                      type="checkbox"
-                      checked={item.done}
-                      onChange={() => toggleKit(item.id)}
-                      className="size-4 accent-safe"
-                    />
-                    <span className={item.done ? 'line-through text-slate-400' : 'font-medium'}>
-                      {item.label}
-                    </span>
-                  </label>
-                </li>
-              ))}
-            </ul>
           </div>
 
           {helplines.length > 0 && (

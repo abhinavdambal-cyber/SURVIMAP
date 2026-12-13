@@ -13,9 +13,10 @@ import {
   LocateFixed,
   Search,
   Siren,
+  UserPlus,
+  Trash2,
 } from 'lucide-react';
 import useStored from '../useStored';
-import { team as startTeam } from '../data';
 import { api } from '../services/api';
 import {
   getBrowserLocation,
@@ -23,28 +24,20 @@ import {
   searchPlaceCoordinates,
 } from '../utils/geolocation';
 
-const STATUS = {
-  Available: 'bg-safe text-white',
-  Busy: 'bg-warn text-navy',
-  'Off duty': 'bg-slate-500 text-white',
-};
-const NEXT = { Available: 'Busy', Busy: 'Off duty', 'Off duty': 'Available' };
 const TYPES = ['Medical help', 'Rescue needed', 'Food or water', 'Power hazard', 'Other'];
 const field = 'mt-1 mb-3 block w-full rounded-lg border border-slate-300 p-2 text-sm text-navy';
 const box = 'rounded-xl bg-white p-4 text-navy shadow-sm';
 
 export default function ServiceDesk() {
-  const [team, setTeam] = useStored('sm-team', startTeam);
+  const [people, setPeople] = useStored('sm-extra-people', []);
   const [tickets, setTickets] = useStored('sm-tickets', []);
   const [liveSos, setLiveSos] = useState([]);
   const [online, setOnline] = useState(navigator.onLine);
-  const [q, setQ] = useState('');
-  const [statusFilter, setStatusFilter] = useState('All');
   const [copied, setCopied] = useState('');
   const [msg, setMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [placeQuery, setPlaceQuery] = useState('');
-  const [newMember, setNewMember] = useState({ name: '', role: '', phone: '' });
+  const [newPerson, setNewPerson] = useState({ name: '', role: '', phone: '' });
   const [f, setF] = useState({
     who: '',
     phone: '+91-9876543210',
@@ -54,7 +47,6 @@ export default function ServiceDesk() {
     type: TYPES[0],
     urgency: 'High',
     notes: '',
-    to: team[0]?.id,
   });
 
   const loadLiveSos = useCallback(async () => {
@@ -81,18 +73,7 @@ export default function ServiceDesk() {
   }, []);
 
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
-  const who = (id) => team.find((t) => t.id === id);
-
-  const shown = team.filter((t) => {
-    const matchesText = (t.name + t.role).toLowerCase().includes(q.toLowerCase());
-    const matchesStatus = statusFilter === 'All' || t.status === statusFilter;
-    return matchesText && matchesStatus;
-  });
-
-  const availableCount = team.filter((t) => t.status === 'Available').length;
   const unsynced = tickets.filter((t) => !t.synced).length;
-  const smsBody = (t) =>
-    `SurvieMap help request: ${t.type}, urgency ${t.urgency}. Who: ${t.who}. Where: ${t.where}. ${t.notes}`.trim();
 
   const copy = async (num) => {
     try {
@@ -103,6 +84,23 @@ export default function ServiceDesk() {
     setCopied(num);
     setTimeout(() => setCopied(''), 1500);
   };
+
+  const addPerson = (e) => {
+    e.preventDefault();
+    if (!newPerson.name.trim() || !newPerson.phone.trim()) return;
+    setPeople([
+      {
+        id: `p-${Date.now()}`,
+        name: newPerson.name.trim(),
+        role: newPerson.role.trim() || 'Contact',
+        phone: newPerson.phone.trim(),
+      },
+      ...people,
+    ]);
+    setNewPerson({ name: '', role: '', phone: '' });
+  };
+
+  const removePerson = (id) => setPeople(people.filter((p) => p.id !== id));
 
   const handleUseGps = async () => {
     setMsg('Detecting location...');
@@ -176,7 +174,7 @@ export default function ServiceDesk() {
     setF((prev) => ({ ...prev, who: '', where: '', notes: '' }));
     setMsg(
       synced
-        ? 'Request saved to Supabase SOS queue and local device.'
+        ? 'Request saved to SOS queue and local device.'
         : `Saved on this device (${syncError || 'offline'}). You can call/text or click Sync now later.`
     );
     setSubmitting(false);
@@ -206,22 +204,6 @@ export default function ServiceDesk() {
     await loadLiveSos();
   };
 
-  const addTeammate = (e) => {
-    e.preventDefault();
-    if (!newMember.name.trim() || !newMember.phone.trim()) return;
-    setTeam([
-      {
-        id: `t-${Date.now()}`,
-        name: newMember.name.trim(),
-        role: newMember.role.trim() || 'Responder',
-        phone: newMember.phone.trim(),
-        status: 'Available',
-      },
-      ...team,
-    ]);
-    setNewMember({ name: '', role: '', phone: '' });
-  };
-
   const patch = (id, p) => setTickets(tickets.map((t) => (t.id === id ? { ...t, ...p } : t)));
 
   return (
@@ -248,19 +230,17 @@ export default function ServiceDesk() {
 
       <h1 className="mt-3 text-3xl font-black">Service desk</h1>
       <p className="text-sm text-warn">
-        Dispatch responders, call/SMS offline, and view live SOS alerts synced with Supabase.
+        Add people/contacts for quick Call & SMS, and log or dispatch emergency help requests.
       </p>
 
       {/* Quick Summary Bar */}
       <div className="mt-4 grid grid-cols-3 gap-3">
         <div className="rounded-xl bg-coal p-3">
-          <p className="text-xs text-white/70">Available Responders</p>
-          <p className="text-2xl font-black text-safe">
-            {availableCount} / {team.length}
-          </p>
+          <p className="text-xs text-white/70">Added People</p>
+          <p className="text-2xl font-black text-safe">{people.length}</p>
         </div>
         <div className="rounded-xl bg-coal p-3">
-          <p className="text-xs text-white/70">Live Supabase SOS</p>
+          <p className="text-xs text-white/70">Live SOS Alerts</p>
           <p className="text-2xl font-black text-alert">{liveSos.length}</p>
         </div>
         <div className="rounded-xl bg-coal p-3">
@@ -270,117 +250,102 @@ export default function ServiceDesk() {
       </div>
 
       <div className="mt-5 grid gap-5 lg:grid-cols-[1fr_1.15fr]">
-        <section aria-labelledby="team-h">
-          <h2 id="team-h" className="text-xl font-black">
-            Team directory
+        {/* Left: Add More People */}
+        <section aria-labelledby="people-h">
+          <h2 id="people-h" className="flex items-center gap-2 text-xl font-black">
+            <UserPlus size={20} className="text-warn" /> Add More People
           </h2>
-          <form onSubmit={addTeammate} className={`${box} mt-2 mb-3`}>
-            <p className="mb-2 text-xs font-black uppercase text-slate-600">+ Add Teammate for Demo</p>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+          <form onSubmit={addPerson} className={`${box} mt-2 mb-4`}>
+            <p className="mb-2 text-xs font-bold text-slate-600">
+              Add family members, teammates, or volunteers for quick Call / SMS:
+            </p>
+            <div className="space-y-2">
               <input
                 required
-                placeholder="Name"
-                className="rounded-lg border border-slate-300 p-2 text-sm text-navy"
-                value={newMember.name}
-                onChange={(e) => setNewMember({ ...newMember, name: e.target.value })}
+                placeholder="Full Name"
+                className="w-full rounded-lg border border-slate-300 p-2 text-sm text-navy"
+                value={newPerson.name}
+                onChange={(e) => setNewPerson({ ...newPerson, name: e.target.value })}
               />
-              <input
-                placeholder="Role (e.g. Rescue)"
-                className="rounded-lg border border-slate-300 p-2 text-sm text-navy"
-                value={newMember.role}
-                onChange={(e) => setNewMember({ ...newMember, role: e.target.value })}
-              />
-              <input
-                required
-                placeholder="+91-98..."
-                className="rounded-lg border border-slate-300 p-2 text-sm text-navy"
-                value={newMember.phone}
-                onChange={(e) => setNewMember({ ...newMember, phone: e.target.value })}
-              />
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  placeholder="Role / Relation (optional)"
+                  className="w-full rounded-lg border border-slate-300 p-2 text-sm text-navy"
+                  value={newPerson.role}
+                  onChange={(e) => setNewPerson({ ...newPerson, role: e.target.value })}
+                />
+                <input
+                  required
+                  placeholder="Phone (+91-98...)"
+                  className="w-full rounded-lg border border-slate-300 p-2 text-sm text-navy"
+                  value={newPerson.phone}
+                  onChange={(e) => setNewPerson({ ...newPerson, phone: e.target.value })}
+                />
+              </div>
             </div>
             <button
               type="submit"
-              className="mt-2 w-full rounded-lg bg-navy py-2 text-xs font-bold text-white hover:brightness-110"
+              className="mt-3 flex w-full items-center justify-center gap-2 rounded-lg bg-navy py-2.5 text-sm font-bold text-white hover:brightness-110"
             >
-              Add Teammate
+              <UserPlus size={16} /> Add Person
             </button>
           </form>
-          <label className="mt-2 block text-sm">
-            Search by name or role
-            <input
-              id="team-search"
-              name="team-search"
-              placeholder="Type a name or role..."
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              className={`${field} bg-white text-navy`}
-            />
-          </label>
-          <div className="mb-3 flex flex-wrap gap-1.5">
-            {['All', 'Available', 'Busy', 'Off duty'].map((st) => (
-              <button
-                key={st}
-                type="button"
-                onClick={() => setStatusFilter(st)}
-                className={`rounded-lg px-3 py-1 text-xs font-bold ${
-                  statusFilter === st ? 'bg-warn text-navy' : 'bg-coal text-white/80'
-                }`}
-              >
-                {st}
-              </button>
-            ))}
-          </div>
 
           <ul className="space-y-3">
-            {shown.length === 0 && (
-              <li className="rounded-xl bg-coal p-4">No team member matches “{q}”.</li>
-            )}
-            {shown.map((t) => (
-              <li key={t.id} className={box}>
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div>
-                    <p className="font-black">{t.name}</p>
-                    <p className="text-sm text-slate-600">
-                      {t.role} · {t.phone}
-                    </p>
-                  </div>
-                  <button
-                    onClick={() =>
-                      setTeam(team.map((x) => (x.id === t.id ? { ...x, status: NEXT[x.status] } : x)))
-                    }
-                    className={`rounded-full px-3 py-1 text-sm font-bold ${STATUS[t.status]}`}
-                  >
-                    {t.status}
-                  </button>
-                </div>
-                <div className="mt-3 grid grid-cols-3 gap-2 text-sm font-bold">
-                  <a
-                    href={`tel:${t.phone}`}
-                    className="flex items-center justify-center gap-1 rounded-lg bg-alert py-2 text-white"
-                  >
-                    <Phone size={16} />
-                    Call
-                  </a>
-                  <a
-                    href={`sms:${t.phone}?body=${encodeURIComponent('SurvieMap service desk: please call me back.')}`}
-                    className="flex items-center justify-center gap-1 rounded-lg bg-navy py-2 text-white"
-                  >
-                    <MessageSquare size={16} />
-                    SMS
-                  </a>
-                  <button
-                    onClick={() => copy(t.phone)}
-                    className="flex items-center justify-center gap-1 rounded-lg border border-slate-300 py-2"
-                  >
-                    {copied === t.phone ? <Check size={16} /> : <Copy size={16} />}
-                    {copied === t.phone ? 'Copied' : 'Copy'}
-                  </button>
-                </div>
+            {people.length === 0 ? (
+              <li className="rounded-xl bg-coal p-4 text-sm text-white/75">
+                No people added yet. Use the form above to add contacts.
               </li>
-            ))}
+            ) : (
+              people.map((p) => (
+                <li key={p.id} className={box}>
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <p className="font-black">{p.name}</p>
+                      <p className="text-sm text-slate-600">
+                        {p.role} · {p.phone}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => removePerson(p.id)}
+                      aria-label={`Remove ${p.name}`}
+                      className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-alert"
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  </div>
+                  <div className="mt-3 grid grid-cols-3 gap-2 text-sm font-bold">
+                    <a
+                      href={`tel:${p.phone}`}
+                      className="flex items-center justify-center gap-1 rounded-lg bg-alert py-2 text-white"
+                    >
+                      <Phone size={16} />
+                      Call
+                    </a>
+                    <a
+                      href={`sms:${p.phone}?body=${encodeURIComponent('SURVIMAP emergency check-in: please respond.')}`}
+                      className="flex items-center justify-center gap-1 rounded-lg bg-navy py-2 text-white"
+                    >
+                      <MessageSquare size={16} />
+                      SMS
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => copy(p.phone)}
+                      className="flex items-center justify-center gap-1 rounded-lg border border-slate-300 py-2"
+                    >
+                      {copied === p.phone ? <Check size={16} /> : <Copy size={16} />}
+                      {copied === p.phone ? 'Copied' : 'Copy'}
+                    </button>
+                  </div>
+                </li>
+              ))
+            )}
           </ul>
         </section>
 
+        {/* Right: Log & dispatch help request + Live SOS */}
         <section aria-labelledby="req-h">
           <div className="flex items-center justify-between">
             <h2 id="req-h" className="text-xl font-black">
@@ -478,16 +443,6 @@ export default function ServiceDesk() {
               </label>
             </div>
             <label>
-              Assign to
-              <select value={f.to} onChange={set('to')} className={field}>
-                {team.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name} ({t.status})
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
               Notes (optional)
               <textarea value={f.notes} onChange={set('notes')} rows="2" className={field} />
             </label>
@@ -505,7 +460,7 @@ export default function ServiceDesk() {
             )}
           </form>
 
-          {/* Live SOS Queue from Supabase */}
+          {/* Live SOS Queue */}
           <div className="mt-6 flex items-center justify-between">
             <h3 className="flex items-center gap-2 text-lg font-black text-warn">
               <Siren size={18} /> Live SOS Queue ({liveSos.length})
@@ -521,7 +476,7 @@ export default function ServiceDesk() {
           <ul className="mt-2 space-y-2">
             {liveSos.length === 0 ? (
               <li className="rounded-xl bg-coal p-3 text-sm text-white/70">
-                No live SOS requests in Supabase yet.
+                No live SOS requests loaded.
               </li>
             ) : (
               liveSos.slice(0, 5).map((sos) => (
@@ -580,27 +535,7 @@ export default function ServiceDesk() {
                   {t.who} · {t.where}
                 </p>
                 {t.notes && <p className="text-sm text-slate-600">{t.notes}</p>}
-                <p className="mt-1 text-sm">
-                  Assigned to <b>{who(t.to)?.name ?? 'Unassigned'}</b> · Status <b>{t.status}</b> ·{' '}
-                  {new Date(t.at).toLocaleTimeString()}
-                </p>
                 <div className="mt-2 flex flex-wrap gap-2 text-sm font-bold">
-                  {who(t.to) && (
-                    <a
-                      href={`sms:${who(t.to).phone}?body=${encodeURIComponent(smsBody(t))}`}
-                      className="rounded-lg bg-navy px-3 py-2 text-white"
-                    >
-                      Text details to {who(t.to).name.split(' ')[0]}
-                    </a>
-                  )}
-                  {who(t.to) && (
-                    <a
-                      href={`tel:${who(t.to).phone}`}
-                      className="rounded-lg bg-alert px-3 py-2 text-white"
-                    >
-                      Call
-                    </a>
-                  )}
                   {t.status === 'Open' && (
                     <button
                       onClick={() => patch(t.id, { status: 'In progress' })}

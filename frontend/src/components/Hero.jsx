@@ -1,8 +1,21 @@
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronDown, MapPin, Navigation, Siren, TriangleAlert } from 'lucide-react';
-import hero from '../assets/flood-hero.jpg';;
+import hero from '../assets/flood-hero.jpg';
 
 export default function Hero() {
+  const [locationLabel, setLocationLabel] = useState(
+    () => localStorage.getItem('sm-location-label') || 'Detecting location...'
+  );
+
+  useEffect(() => {
+    const onUpdate = (e) => {
+      if (e.detail) setLocationLabel(e.detail);
+    };
+    window.addEventListener('sm-location-updated', onUpdate);
+    return () => window.removeEventListener('sm-location-updated', onUpdate);
+  }, []);
+
   return (
     <section id="home" className="relative flex min-h-svh items-end overflow-hidden md:items-center">
       <img
@@ -15,7 +28,7 @@ export default function Hero() {
         <div className="max-w-2xl">
           <p className="mb-4 flex items-center gap-2 font-semibold text-warn">
             <MapPin size={18} />
-            Hubballi, Karnataka, India
+            {locationLabel}
           </p>
           <h1 className="text-4xl font-black leading-[1.05] tracking-tight sm:text-5xl lg:text-6xl">
             WHEN FLOOD STRIKES, EVERY SECOND MATTERS.

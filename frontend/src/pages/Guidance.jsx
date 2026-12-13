@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, Phone, LocateFixed, Siren, CheckCircle2, Search } from 'lucide-react';
+import { ArrowLeft, Phone, LocateFixed, Siren, CheckCircle2, Search, MessageSquare } from 'lucide-react';
 import { contacts } from '../data';
 import { api } from '../services/api';
 import {
@@ -32,10 +32,11 @@ export default function Guidance() {
   });
   const [sosFeedback, setSosFeedback] = useState({ type: '', text: '' });
   const [sending, setSending] = useState(false);
+  const [offlineSmsBody, setOfflineSmsBody] = useState('');
 
-  const locate = async () => {
+  const locate = useCallback(async () => {
     setLocating(true);
-    setStatus('Finding your location…');
+    setStatus('Auto-detecting your location…');
     setMapLink('');
     try {
       const { latitude, longitude } = await getBrowserLocation();
@@ -43,8 +44,8 @@ export default function Guidance() {
       const addr = await reverseGeocode(latitude, longitude).catch(() => '');
       setStatus(
         addr
-          ? `GPS Location updated: ${addr} (${latitude}, ${longitude})`
-          : `GPS Location updated (${latitude}, ${longitude}) in your SOS form.`
+          ? `Location detected: ${addr} (${latitude}, ${longitude})`
+          : `Location detected (${latitude}, ${longitude})`
       );
       setMapLink(`https://maps.google.com/?q=${latitude},${longitude}`);
     } catch {
@@ -57,16 +58,52 @@ export default function Guidance() {
         }));
         const addr = await reverseGeocode(approx.latitude, approx.longitude).catch(() => '');
         setStatus(
-          `Approximate location updated: ${addr || approx.city || `${approx.latitude}, ${approx.longitude}`} (adjust with landmark search if needed).`
+          `Approximate location detected: ${addr || approx.city || `${approx.latitude}, ${approx.longitude}`}`
         );
         setMapLink(`https://maps.google.com/?q=${approx.latitude},${approx.longitude}`);
-      } catch (err) {
-        setStatus(err.message || 'Could not detect location. Use the landmark search box below.');
+      } catch {
+        setStatus('Offline / GPS unavailable — enter a landmark or use Call 112 / SMS.');
       }
     } finally {
       setLocating(false);
     }
-  };
+  }, []);
+
+  // Auto-locate on page open & auto-sync any offline SOS alerts when back online
+  useEffect(() => {
+    locate();
+
+    const syncOfflineSos = async () => {
+      let pending = [];
+      try {
+        pending = JSON.parse(localStorage.getItem('sm-pending-sos') || '[]');
+      } catch {
+        pending = [];
+      }
+      if (!pending.length) return;
+      const remaining = [];
+      for (const item of pending) {
+        try {
+          await api.createSos(item);
+        } catch {
+          remaining.push(item);
+        }
+      }
+      try {
+        localStorage.setItem('sm-pending-sos', JSON.stringify(remaining));
+      } catch {}
+      if (remaining.length < pending.length) {
+        setSosFeedback({
+          type: 'success',
+          text: 'Connection restored — queued offline SOS alert synced to rescue desk!',
+        });
+      }
+    };
+
+    window.addEventListener('online', syncOfflineSos);
+    if (navigator.onLine) syncOfflineSos();
+    return () => window.removeEventListener('online', syncOfflineSos);
+  }, [locate]);
 
   const handlePlaceSearch = async () => {
     if (!placeQuery.trim()) return;
@@ -93,21 +130,37 @@ export default function Guidance() {
     e.preventDefault();
     setSending(true);
     setSosFeedback({ type: '', text: '' });
+    setOfflineSmsBody('');
+
+    const payload = {
+      user_name: sosForm.user_name,
+      phone_number: sosForm.phone_number,
+      latitude: Number(sosForm.latitude),
+      longitude: Number(sosForm.longitude),
+      message: sosForm.message,
+    };
+
     try {
-      const res = await api.createSos({
-        user_name: sosForm.user_name,
-        phone_number: sosForm.phone_number,
-        latitude: Number(sosForm.latitude),
-        longitude: Number(sosForm.longitude),
-        message: sosForm.message,
-      });
+      const res = await api.createSos(payload);
       setSosFeedback({
         type: 'success',
         text: res.message || 'SOS saved and sent to the SURVIMAP rescue team!',
       });
       setSosForm((prev) => ({ ...prev, message: '' }));
-    } catch (err) {
-      setSosFeedback({ type: 'error', text: err.message });
+    } catch {
+      // Save offline for auto-sync + offer 1-tap cellular SMS fallback
+      try {
+        const pending = JSON.parse(localStorage.getItem('sm-pending-sos') || '[]');
+        pending.push(payload);
+        localStorage.setItem('sm-pending-sos', JSON.stringify(pending));
+      } catch {}
+      setOfflineSmsBody(
+        `SOS SURVIMAP: ${payload.user_name} (${payload.phone_number}) at ${payload.latitude},${payload.longitude}. ${payload.message}`
+      );
+      setSosFeedback({
+        type: 'success',
+        text: 'Saved offline on your device! It will auto-send when internet returns, or tap SMS below now.',
+      });
     } finally {
       setSending(false);
     }
@@ -292,6 +345,14 @@ export default function Guidance() {
               {sosFeedback.type === 'success' && <CheckCircle2 size={18} />}
               {sosFeedback.text}
             </p>
+          )}
+          {offlineSmsBody && (
+            <a
+              href={`sms:112?body=${encodeURIComponent(offlineSmsBody)}`}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-navy py-3 text-sm font-black text-white hover:brightness-110"
+            >
+              <MessageSquare size={16} /> Send SOS via SMS Now (No Internet)
+            </a>
           )}
         </div>
       </form>

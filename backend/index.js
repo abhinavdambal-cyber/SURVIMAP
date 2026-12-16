@@ -15,6 +15,9 @@ const hazardRoutes = require('./src/routes/hazardRoutes');
 const reportRoutes = require('./src/routes/reportRoutes');
 const routeRoutes = require('./src/routes/routeRoutes');
 const sosRoutes = require('./src/routes/sosRoutes');
+const analyticsRoutes = require('./src/routes/analyticsRoutes');
+const requestLogger = require('./src/middleware/requestLogger');
+const createRateLimiter = require('./src/middleware/rateLimitMiddleware');
 const notFoundMiddleware = require('./src/middleware/notFoundMiddleware');
 const errorMiddleware = require('./src/middleware/errorMiddleware');
 
@@ -68,6 +71,8 @@ function createApp() {
   );
 
   app.use(express.json({ limit: '100kb' }));
+  app.use(requestLogger);
+  app.use('/api', createRateLimiter({ windowMs: 60 * 1000, max: 180 }));
 
   // Health endpoint (server status + non-secret Supabase connectivity check)
   app.get('/api/health', async (req, res) => {
@@ -87,6 +92,7 @@ function createApp() {
   app.use('/api/reports', reportRoutes);
   app.use('/api/routes', routeRoutes);
   app.use('/api/sos', sosRoutes);
+  app.use('/api/analytics', analyticsRoutes);
 
   // 404 and centralized error handling
   app.use(notFoundMiddleware);

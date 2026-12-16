@@ -180,7 +180,17 @@ function evaluateSegmentHazards(fromNode, toNode, activeHazards) {
 
     if (rule.exclusionRadiusMeters > 0 && distanceMeters <= rule.exclusionRadiusMeters) {
       blockedByHazard = true;
-      break;
+      return {
+        blockedByHazard: true,
+        blockingHazard: {
+          id: hazard.id,
+          title: hazard.title,
+          severity: hazard.severity,
+          distance_meters: Math.round(distanceMeters),
+        },
+        hazardMultiplier: Infinity,
+        nearbyHazards: [],
+      };
     }
 
     if (distanceMeters <= rule.warningRadiusMeters) {
@@ -285,6 +295,7 @@ function calculateSafeRouteFromData({
 
   let avoidedBlockedRoads = 0;
   let avoidedCriticalHazardRoads = 0;
+  const excludedRoads = [];
 
   for (const edge of edges) {
     const fromNode = nodeMap.get(edge.source_node);
@@ -293,6 +304,12 @@ function calculateSafeRouteFromData({
 
     if (edge.is_blocked) {
       avoidedBlockedRoads += 1;
+      excludedRoads.push({
+        edge_id: edge.id,
+        from_name: fromNode.name,
+        to_name: toNode.name,
+        reason: 'Road marked blocked (impassable)',
+      });
       continue;
     }
 
@@ -302,6 +319,15 @@ function calculateSafeRouteFromData({
     const hazardEval = evaluateSegmentHazards(fromNode, toNode, activeHazards);
     if (hazardEval.blockedByHazard) {
       avoidedCriticalHazardRoads += 1;
+      const bh = hazardEval.blockingHazard;
+      excludedRoads.push({
+        edge_id: edge.id,
+        from_name: fromNode.name,
+        to_name: toNode.name,
+        reason: bh
+          ? `Within ${bh.distance_meters}m of critical hazard: ${bh.title}`
+          : 'Impacted by critical hazard',
+      });
       continue;
     }
 
@@ -362,44 +388,65 @@ function calculateSafeRouteFromData({
     };
   }
 
-  // Dijkstra's shortest-path algorithm (minimizing effectiveWeight)
-  const weights = new Map();
-  const previous = new Map();
-  const visited = new Set();
-  const heap = new MinHeap();
+  // Helper to run Binary Min-Heap Dijkstra, optionally excluding a specific edgeId
+  function runDijkstra(excludedEdgeId = null) {
+    const weights = new Map();
+    const previous = new Map();
+    const visited = new Set();
+    const heap = new MinHeap();
 
-  for (const node of nodes) {
-    weights.set(node.id, Infinity);
-  }
-  weights.set(startSnap.node.id, 0);
-  heap.push({ id: startSnap.node.id, priority: 0 });
-
-  while (!heap.isEmpty()) {
-    const current = heap.pop();
-    if (!current || visited.has(current.id)) continue;
-    visited.add(current.id);
-
-    if (current.id === endSnap.node.id) {
-      break;
+    for (const node of nodes) {
+      weights.set(node.id, Infinity);
     }
+    weights.set(startSnap.node.id, 0);
+    heap.push({ id: startSnap.node.id, priority: 0 });
 
-    const neighbors = adjacency.get(current.id) || [];
-    for (const edge of neighbors) {
-      if (visited.has(edge.to)) continue;
+    while (!heap.isEmpty()) {
+      const current = heap.pop();
+      if (!current || visited.has(current.id)) continue;
+      visited.add(current.id);
 
-      const candidateWeight = weights.get(current.id) + edge.effectiveWeight;
-      if (candidateWeight < weights.get(edge.to)) {
-        weights.set(edge.to, candidateWeight);
-        previous.set(edge.to, {
-          fromNodeId: current.id,
-          edge,
-        });
-        heap.push({ id: edge.to, priority: candidateWeight });
+      if (current.id === endSnap.node.id) break;
+
+      const neighbors = adjacency.get(current.id) || [];
+      for (const edge of neighbors) {
+        if (visited.has(edge.to)) continue;
+        if (excludedEdgeId && edge.edgeId === excludedEdgeId) continue;
+
+        const candidateWeight = weights.get(current.id) + edge.effectiveWeight;
+        if (candidateWeight < weights.get(edge.to)) {
+          weights.set(edge.to, candidateWeight);
+          previous.set(edge.to, { fromNodeId: current.id, edge });
+          heap.push({ id: edge.to, priority: candidateWeight });
+        }
       }
     }
+
+    if (weights.get(endSnap.node.id) === Infinity) return null;
+
+    const orderedNodes = [];
+    const orderedSegments = [];
+    let cursor = endSnap.node.id;
+    while (cursor) {
+      orderedNodes.unshift(nodeMap.get(cursor));
+      const prev = previous.get(cursor);
+      if (!prev) break;
+      orderedSegments.unshift({
+        edge_id: prev.edge.edgeId,
+        from_node: prev.fromNodeId,
+        to_node: cursor,
+        distance_meters: prev.edge.distance,
+        risk_level: prev.edge.riskLevel,
+        effective_weight: Number(prev.edge.effectiveWeight.toFixed(2)),
+        nearby_hazards: prev.edge.nearbyHazards,
+      });
+      cursor = prev.fromNodeId;
+    }
+    return { orderedNodes, orderedSegments };
   }
 
-  if (weights.get(endSnap.node.id) === Infinity) {
+  const primary = runDijkstra(null);
+  if (!primary) {
     throw new AppError(
       422,
       'NO_SAFE_ROUTE',
@@ -407,26 +454,7 @@ function calculateSafeRouteFromData({
     );
   }
 
-  // Reconstruct ordered path from startSnap.node -> endSnap.node
-  const orderedNodes = [];
-  const orderedSegments = [];
-  let cursor = endSnap.node.id;
-
-  while (cursor) {
-    orderedNodes.unshift(nodeMap.get(cursor));
-    const prev = previous.get(cursor);
-    if (!prev) break;
-    orderedSegments.unshift({
-      edge_id: prev.edge.edgeId,
-      from_node: prev.fromNodeId,
-      to_node: cursor,
-      distance_meters: prev.edge.distance,
-      risk_level: prev.edge.riskLevel,
-      effective_weight: Number(prev.edge.effectiveWeight.toFixed(2)),
-      nearby_hazards: prev.edge.nearbyHazards,
-    });
-    cursor = prev.fromNodeId;
-  }
+  const { orderedNodes, orderedSegments } = primary;
 
   const totalDistanceMeters = orderedSegments.reduce(
     (sum, seg) => sum + seg.distance_meters,
@@ -447,6 +475,41 @@ function calculateSafeRouteFromData({
     }
   }
 
+  const riskClassification =
+    maxRiskLevel <= 2 && warnings.length === 0
+      ? 'Low Risk'
+      : maxRiskLevel <= 5 && warnings.length <= 1
+        ? 'Moderate Risk'
+        : 'High Risk';
+
+  // Find up to 2 distinct alternative routes by excluding primary path edges one at a time
+  const alternativeRoutes = [];
+  const seenSignatures = new Set([orderedNodes.map((n) => n.id).join('>')]);
+  for (const seg of orderedSegments) {
+    if (alternativeRoutes.length >= 2) break;
+    const alt = runDijkstra(seg.edge_id);
+    if (!alt) continue;
+    const sig = alt.orderedNodes.map((n) => n.id).join('>');
+    if (seenSignatures.has(sig)) continue;
+    seenSignatures.add(sig);
+    const altDist = alt.orderedSegments.reduce((s, x) => s + x.distance_meters, 0);
+    const altMaxRisk = alt.orderedSegments.reduce((m, x) => Math.max(m, x.risk_level), 0);
+    alternativeRoutes.push({
+      nodes: alt.orderedNodes,
+      coordinates: alt.orderedNodes.map((n) => ({
+        latitude: n.latitude,
+        longitude: n.longitude,
+      })),
+      total_distance: Number(altDist.toFixed(2)),
+      total_distance_km: Number((altDist / 1000).toFixed(3)),
+      estimated_travel_time: {
+        driving_minutes: Math.max(1, Math.round((altDist / 1000 / 30) * 60)),
+        walking_minutes: Math.max(1, Math.round((altDist / 1000 / 4.5) * 60)),
+      },
+      risk_classification: altMaxRisk <= 2 ? 'Low Risk' : altMaxRisk <= 5 ? 'Moderate Risk' : 'High Risk',
+    });
+  }
+
   return {
     nodes: orderedNodes,
     coordinates: orderedNodes.map((n) => ({
@@ -457,10 +520,19 @@ function calculateSafeRouteFromData({
     total_distance: Number(totalDistanceMeters.toFixed(2)),
     total_distance_unit: 'meters',
     total_distance_km: Number((totalDistanceMeters / 1000).toFixed(3)),
+    estimated_travel_time: {
+      driving_minutes: Math.max(1, Math.round((totalDistanceMeters / 1000 / 30) * 60)),
+      walking_minutes: Math.max(1, Math.round((totalDistanceMeters / 1000 / 4.5) * 60)),
+    },
+    risk_classification: riskClassification,
+    excluded_roads: excludedRoads,
+    alternative_routes: alternativeRoutes,
     snap_distances_meters: {
       start: Math.round(startSnap.distanceMeters),
       end: Math.round(endSnap.distanceMeters),
     },
+    safety_disclaimer:
+      'Calculated from available road and hazard reports only. Conditions can change rapidly—never enter flooded roads.',
     safety_summary: {
       verified_safe: true,
       avoided_blocked_roads: avoidedBlockedRoads,

@@ -176,9 +176,14 @@ export default function Monitor() {
   }, []);
 
   const rainMm = Number(weather?.precipitation ?? weather?.rain ?? 0);
+  const windKmh = Number(weather?.wind_speed_10m ?? 0);
   const weatherCode = Number(weather?.weather_code ?? 0);
   const risk = assessRisk(rainMm, weatherCode);
   const RiskIcon = risk.Icon;
+  const weatherAlerts = [];
+  if (weatherCode >= 95) weatherAlerts.push('Thunderstorm alert at your location.');
+  if (rainMm >= 15) weatherAlerts.push(`Heavy rainfall warning (${rainMm} mm).`);
+  if (windKmh >= 40) weatherAlerts.push(`Strong wind advisory (${windKmh} km/h).`);
 
   return (
     <section id="monitor" className="bg-slate-100 px-4 py-16 text-navy sm:px-5 sm:py-24">
@@ -190,9 +195,15 @@ export default function Monitor() {
               backendOk ? 'bg-safe text-white' : 'bg-warn text-navy'
             }`}
           >
-            {backendOk ? '● Live Supabase Map Connected' : '○ Offline / Cached Mode'}
+            {backendOk ? '● Live Map Connected' : '○ Offline — Showing Cached Data (Not Live)'}
           </span>
         </div>
+
+        {weatherAlerts.length > 0 && (
+          <div role="alert" className="mt-4 rounded-xl border border-alert bg-alert/10 p-3 text-sm font-bold text-red-800">
+            Weather Alert: {weatherAlerts.join(' ')}
+          </div>
+        )}
 
         {/* Live Location & Risk Banner */}
         <div

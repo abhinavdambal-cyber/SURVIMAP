@@ -79,10 +79,20 @@ export const api = {
   getReports: () => request('/api/reports'),
   createReport: (data) =>
     request('/api/reports', { method: 'POST', body: JSON.stringify(data) }),
+  verifyReport: (id, action, note, adminKey) =>
+    request(`/api/reports/${encodeURIComponent(id)}/verify`, {
+      method: 'PATCH',
+      headers: adminKey ? { 'x-admin-key': adminKey } : {},
+      body: JSON.stringify({ action, note }),
+    }),
 
-  // Dijkstra Safe Routing
+  // Dijkstra Safe Routing & Network
+  getBlockedRoads: () => request('/api/routes/network'),
   calculateSafeRoute: (coords) =>
     request('/api/routes/safe', { method: 'POST', body: JSON.stringify(coords) }),
+
+  // Analytics
+  getAnalyticsSummary: () => request('/api/analytics/summary'),
 
   // SOS & Emergency Contacts
   createSos: (data) =>
@@ -90,6 +100,12 @@ export const api = {
   getSosRequests: (adminKey) =>
     request('/api/sos', {
       headers: adminKey ? { 'x-admin-key': adminKey } : {},
+    }),
+  updateSosStatus: (id, status, assignedTo, adminKey) =>
+    request(`/api/sos/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: adminKey ? { 'x-admin-key': adminKey } : {},
+      body: JSON.stringify({ status, assigned_to: assignedTo }),
     }),
   getEmergencyContacts: () => request('/api/sos/contacts'),
 };

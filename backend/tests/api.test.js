@@ -16,6 +16,7 @@ function createInMemorySupabase() {
     shelters: [],
     hazards: [],
     hazard_reports: [],
+    report_verifications: [],
     road_nodes: [
       { id: '11111111-1111-4111-8111-111111111101', name: 'Node A', latitude: 12.9716, longitude: 77.5946 },
       { id: '11111111-1111-4111-8111-111111111102', name: 'Node B', latitude: 12.9750, longitude: 77.5980 },
@@ -347,4 +348,44 @@ test('404, malformed JSON, and disallowed CORS origins return clean JSON errors'
     headers: { Origin: 'https://evil.example.com' },
   });
   assert.equal(corsRes.status, 403);
+});
+
+test('Analytics summary, blocked network, report verification, and SOS status patch work', async () => {
+  const sumRes = await fetch(`${baseUrl}/api/analytics/summary`);
+  assert.equal(sumRes.status, 200);
+  const sumBody = await sumRes.json();
+  assert.equal(typeof sumBody.data.active_hazards, 'number');
+
+  const netRes = await fetch(`${baseUrl}/api/routes/network`);
+  assert.equal(netRes.status, 200);
+  const netBody = await netRes.json();
+  assert.equal(netBody.count, 1);
+
+  const repRes = await fetch(`${baseUrl}/api/reports`);
+  const repBody = await repRes.json();
+  const reportId = repBody.data[0].id;
+
+  const verifyRes = await fetch(`${baseUrl}/api/reports/${reportId}/verify`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', 'x-admin-key': 'test-admin-secret' },
+    body: JSON.stringify({ action: 'approve', note: 'Confirmed by field team' }),
+  });
+  assert.equal(verifyRes.status, 200);
+  const verifyBody = await verifyRes.json();
+  assert.equal(verifyBody.data.status, 'verified');
+
+  const sosListRes = await fetch(`${baseUrl}/api/sos`, {
+    headers: { 'x-admin-key': 'test-admin-secret' },
+  });
+  const sosListBody = await sosListRes.json();
+  const sosId = sosListBody.data[0].id;
+
+  const patchSosRes = await fetch(`${baseUrl}/api/sos/${sosId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', 'x-admin-key': 'test-admin-secret' },
+    body: JSON.stringify({ status: 'responding', assigned_to: 'Rescue Team A' }),
+  });
+  assert.equal(patchSosRes.status, 200);
+  const patchSosBody = await patchSosRes.json();
+  assert.equal(patchSosBody.data.status, 'responding');
 });

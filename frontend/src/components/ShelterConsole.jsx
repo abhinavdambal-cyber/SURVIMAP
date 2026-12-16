@@ -16,6 +16,7 @@ export default function ShelterConsole({ shelters, emergencyContacts = [], onRef
     capacity: '200',
     available_capacity: '200',
     contact_number: '',
+    facilities: 'Drinking Water, First Aid, Power Backup',
   });
 
   async function patchShelter(id, updates, label) {
@@ -47,6 +48,7 @@ export default function ShelterConsole({ shelters, emergencyContacts = [], onRef
         capacity: Number(newShelter.capacity),
         available_capacity: Number(newShelter.available_capacity),
         contact_number: newShelter.contact_number,
+        facilities: newShelter.facilities,
       });
       setMessage('New shelter created in Supabase.');
       setNewShelter((prev) => ({ ...prev, name: '', address: '', contact_number: '' }));
@@ -87,8 +89,12 @@ export default function ShelterConsole({ shelters, emergencyContacts = [], onRef
                 </span>
               </div>
               <p className="mt-1 text-xs text-slate-600">{s.address}</p>
+              <p className="mt-1 text-[11px] font-medium text-slate-600">
+                Facilities: {s.facilities || 'Drinking Water, First Aid'}
+              </p>
               <p className={`mt-2 font-bold ${s.available_capacity > 0 ? 'text-green-700' : 'text-red-700'}`}>
-                {s.available_capacity} of {s.capacity} beds free
+                {s.available_capacity} of {s.capacity} beds free (
+                {s.capacity > 0 ? Math.round(((s.capacity - s.available_capacity) / s.capacity) * 100) : 0}% occupied)
               </p>
               <progress
                 className="h-2 w-full"
@@ -185,6 +191,15 @@ export default function ShelterConsole({ shelters, emergencyContacts = [], onRef
               placeholder="+91-80-2222-1003"
               value={newShelter.contact_number}
               onChange={(e) => setNewShelter({ ...newShelter, contact_number: e.target.value })}
+            />
+          </label>
+          <label className="text-sm font-semibold sm:col-span-2 lg:col-span-3">
+            Facilities (comma-separated)
+            <input
+              className={field}
+              placeholder="Drinking Water, Medical Kit, Generator, Food"
+              value={newShelter.facilities}
+              onChange={(e) => setNewShelter({ ...newShelter, facilities: e.target.value })}
             />
           </label>
           <label className="text-sm font-semibold">

@@ -2,14 +2,16 @@ const crypto = require('crypto');
 const { getSupabase } = require('../config/supabase');
 const {
   AppError,
+  validateUUID,
   validateCoordinates,
   validateRequiredString,
+  validateOptionalString,
   validatePhoneNumber,
   validateEnum,
   throwOnSupabaseError,
 } = require('../utils/validation');
 
-const SOS_STATUSES = ['pending', 'dispatched', 'resolved', 'cancelled'];
+const SOS_STATUSES = ['pending', 'assigned', 'responding', 'dispatched', 'resolved', 'cancelled'];
 
 /**
  * Validates administrative key if ADMIN_API_KEY is configured in environment variables.
@@ -86,7 +88,8 @@ async function createSosRequest(req, res) {
 
   return res.status(201).json({
     success: true,
-    message: 'SOS request received and recorded. Emergency responders have been alerted.',
+    message:
+      'SOS request recorded in SURVIMAP. If life is in danger, please also call 112 directly.',
     data,
   });
 }
@@ -143,8 +146,52 @@ async function getEmergencyContacts(req, res) {
   });
 }
 
+/**
+ * PATCH /api/sos/:id
+ * Updates SOS request status (pending, assigned, responding, resolved) and assignee.
+ */
+async function updateSosStatus(req, res) {
+  verifyAdminAccess(req);
+
+  const id = validateUUID(req.params.id, 'id');
+  const body = req.body || {};
+  const updates = {};
+
+  if (body.status !== undefined) {
+    updates.status = validateEnum(body.status, SOS_STATUSES, 'status');
+  }
+  if (body.assigned_to !== undefined) {
+    updates.assigned_to = validateOptionalString(body.assigned_to, 'assigned_to', 150) || '';
+  }
+
+  if (Object.keys(updates).length === 0) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Provide status or assigned_to to update.');
+  }
+
+  const supabase = getSupabase();
+  const { data, error } = await supabase
+    .from('sos_requests')
+    .update(updates)
+    .eq('id', id)
+    .select('*')
+    .maybeSingle();
+
+  throwOnSupabaseError(error, 'Failed to update SOS request.');
+  if (!data) {
+    throw new AppError(404, 'SOS_NOT_FOUND', 'SOS request not found.');
+  }
+
+  return res.status(200).json({
+    success: true,
+    message: 'SOS request updated.',
+    data,
+  });
+}
+
 module.exports = {
+  verifyAdminAccess,
   createSosRequest,
   getAllSosRequests,
+  updateSosStatus,
   getEmergencyContacts,
 };

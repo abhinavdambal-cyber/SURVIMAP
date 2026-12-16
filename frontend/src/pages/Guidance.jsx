@@ -33,6 +33,13 @@ export default function Guidance() {
   const [sosFeedback, setSosFeedback] = useState({ type: '', text: '' });
   const [sending, setSending] = useState(false);
   const [offlineSmsBody, setOfflineSmsBody] = useState('');
+  const [sosHistory, setSosHistory] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem('sm-sos-history') || '[]');
+    } catch {
+      return [];
+    }
+  });
 
   const locate = useCallback(async () => {
     setLocating(true);
@@ -142,9 +149,22 @@ export default function Guidance() {
 
     try {
       const res = await api.createSos(payload);
+      const nextHistory = [
+        {
+          id: res.data?.id || Date.now(),
+          message: payload.message,
+          status: res.data?.status || 'pending',
+          at: new Date().toISOString(),
+        },
+        ...sosHistory,
+      ].slice(0, 5);
+      setSosHistory(nextHistory);
+      try {
+        localStorage.setItem('sm-sos-history', JSON.stringify(nextHistory));
+      } catch {}
       setSosFeedback({
         type: 'success',
-        text: res.message || 'SOS saved and sent to the SURVIMAP rescue team!',
+        text: res.message || 'SOS recorded in SURVIMAP. Also call 112 if life is in danger.',
       });
       setSosForm((prev) => ({ ...prev, message: '' }));
     } catch {
@@ -358,6 +378,25 @@ export default function Guidance() {
       </form>
 
       {/* Quick safety checklist right below */}
+      {sosHistory.length > 0 && (
+        <section className="mt-6 rounded-2xl bg-coal p-5">
+          <h2 className="text-base font-black text-warn">Your Recent SOS Requests</h2>
+          <div className="mt-2 space-y-2">
+            {sosHistory.map((item) => (
+              <div key={item.id} className="flex items-center justify-between gap-2 rounded-lg bg-navy/70 p-3 text-xs">
+                <div>
+                  <p className="font-bold text-white">{item.message}</p>
+                  <p className="text-white/60">{new Date(item.at).toLocaleString()}</p>
+                </div>
+                <span className="rounded-full bg-warn/20 px-2.5 py-0.5 font-bold uppercase text-warn">
+                  {item.status}
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
       <section className="mt-6 rounded-2xl bg-coal p-5">
         <h2 className="text-lg font-black text-warn">Quick Flood Safety Checklist</h2>
         <div className="mt-3 space-y-2.5">

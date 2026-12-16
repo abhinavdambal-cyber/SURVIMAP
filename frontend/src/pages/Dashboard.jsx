@@ -11,12 +11,13 @@ import {
   searchPlaceCoordinates,
 } from '../utils/geolocation';
 
-const TABS = ['Map and route', 'Report hazard', 'Admin verify', 'Shelter console'];
+const TABS = ['Map and route', 'Report hazard', 'Admin verify', 'Shelter console', 'Analytics'];
 const TAB_KEYS = {
   route: TABS[0],
   report: TABS[1],
   verify: TABS[2],
   shelters: TABS[3],
+  analytics: TABS[4],
 };
 const HAZARD_TYPES = [
   'flood',
@@ -45,6 +46,8 @@ export default function Dashboard() {
   const [backendLive, setBackendLive] = useState(false);
   const [shelters, setShelters] = useState([]);
   const [hazards, setHazards] = useState([]);
+  const [blockedRoads, setBlockedRoads] = useState([]);
+  const [summary, setSummary] = useState(null);
   const [reports, setReports] = useState([]);
   const [sosRequests, setSosRequests] = useState([]);
   const [contacts, setContacts] = useState([]);
@@ -59,6 +62,7 @@ export default function Dashboard() {
   const [endPlaceQuery, setEndPlaceQuery] = useState('');
   const [reportPlaceQuery, setReportPlaceQuery] = useState('');
   const [routeData, setRouteData] = useState(null);
+  const [selectedAltIndex, setSelectedAltIndex] = useState(-1);
   const [routeError, setRouteError] = useState('');
   const [routeLoading, setRouteLoading] = useState(false);
 
@@ -71,6 +75,7 @@ export default function Dashboard() {
     description: '',
     reporter_name: '',
     reporter_phone: '',
+    image_url: '',
   });
   const [reportStatus, setReportStatus] = useState({ type: '', text: '' });
   const [detectedAddress, setDetectedAddress] = useState('');
@@ -88,13 +93,15 @@ export default function Dashboard() {
   const [adminStatus, setAdminStatus] = useState({ type: '', text: '' });
 
   const loadAll = useCallback(async () => {
-    const [hRes, sRes, hzRes, rRes, cRes, sosRes] = await Promise.allSettled([
+    const [hRes, sRes, hzRes, rRes, cRes, sosRes, netRes, sumRes] = await Promise.allSettled([
       api.checkHealth(),
       api.getShelters(),
       api.getHazards(),
       api.getReports(),
       api.getEmergencyContacts(),
       api.getSosRequests(adminKey),
+      api.getBlockedRoads(),
+      api.getAnalyticsSummary(),
     ]);
 
     setBackendLive(
@@ -125,10 +132,54 @@ export default function Dashboard() {
     if (cRes.status === 'fulfilled') setContacts(cRes.value.data || []);
     if (sosRes.status === 'fulfilled') setSosRequests(sosRes.value.data || []);
     else setSosRequests([]);
+    if (netRes.status === 'fulfilled') setBlockedRoads(netRes.value.data || []);
+    if (sumRes.status === 'fulfilled') setSummary(sumRes.value.data || null);
   }, [adminKey]);
 
   useEffect(() => {
     loadAll();
+
+    // Auto-sync queued offline hazard reports when connectivity returns
+    const syncOfflineReports = async () => {
+      let pending = [];
+      try {
+        pending = JSON.parse(localStorage.getItem('sm-pending-reports') || '[]');
+      } catch {
+        pending = [];
+      }
+      if (!pending.length) return;
+      const remaining = [];
+      for (const item of pending) {
+        try {
+          await api.createReport(item);
+        } catch {
+          remaining.push(item);
+        }
+      }
+      try {
+        localStorage.setItem('sm-pending-reports', JSON.stringify(remaining));
+      } catch {}
+      if (remaining.length < pending.length) {
+        setReportStatus({
+          type: 'success',
+          text: 'Connection restored — queued offline hazard report(s) synced!',
+        });
+        loadAll();
+      }
+    };
+
+    const pollId = setInterval(() => {
+      if (document.visibilityState === 'visible' && navigator.onLine) {
+        loadAll();
+      }
+    }, 15000);
+
+    window.addEventListener('online', syncOfflineReports);
+    if (navigator.onLine) syncOfflineReports();
+    return () => {
+      clearInterval(pollId);
+      window.removeEventListener('online', syncOfflineReports);
+    };
   }, [loadAll]);
 
   // Automatically detect hazard location when user opens the "Report hazard" tab
@@ -271,6 +322,7 @@ export default function Dashboard() {
     e.preventDefault();
     setRouteError('');
     setRouteLoading(true);
+    setSelectedAltIndex(-1);
     const sLat = Number(startCoords.latitude);
     const sLng = Number(startCoords.longitude);
     const eLat = Number(endCoords.latitude);
@@ -339,43 +391,81 @@ export default function Dashboard() {
   async function handleSubmitReport(e) {
     e.preventDefault();
     setReportStatus({ type: '', text: '' });
+    const payload = {
+      latitude: Number(reportForm.latitude),
+      longitude: Number(reportForm.longitude),
+      hazard_type: reportForm.hazard_type,
+      severity: reportForm.severity,
+      description: reportForm.description,
+      reporter_name: reportForm.reporter_name || undefined,
+      reporter_phone: reportForm.reporter_phone || undefined,
+      image_url: reportForm.image_url || undefined,
+    };
     try {
-      await api.createReport({
-        latitude: Number(reportForm.latitude),
-        longitude: Number(reportForm.longitude),
-        hazard_type: reportForm.hazard_type,
-        severity: reportForm.severity,
-        description: reportForm.description,
-        reporter_name: reportForm.reporter_name || undefined,
-        reporter_phone: reportForm.reporter_phone || undefined,
-      });
+      await api.createReport(payload);
       setReportStatus({
         type: 'success',
-        text: 'Report saved to Supabase! It will show in Admin Verify.',
+        text: 'Report saved (Pending Verification). An admin can approve it in Admin Verify.',
       });
-      setReportForm((prev) => ({ ...prev, description: '' }));
+      setReportForm((prev) => ({ ...prev, description: '', image_url: '' }));
       await loadAll();
     } catch (err) {
-      setReportStatus({ type: 'error', text: err.message });
+      const isOffline =
+        !navigator.onLine || (err.message && err.message.includes('Cannot reach SURVIMAP backend'));
+      if (isOffline) {
+        try {
+          const pending = JSON.parse(localStorage.getItem('sm-pending-reports') || '[]');
+          pending.push(payload);
+          localStorage.setItem('sm-pending-reports', JSON.stringify(pending));
+        } catch {}
+        setReportForm((prev) => ({ ...prev, description: '', image_url: '' }));
+        setReportStatus({
+          type: 'success',
+          text: 'Offline Mode: Report queued on your device and will auto-sync when online.',
+        });
+      } else {
+        setReportStatus({ type: 'error', text: err.message });
+      }
     }
   }
 
-  async function handlePromoteReport(report) {
+  function handleReportImageChange(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+      setReportStatus({ type: 'error', text: 'Only PNG, JPEG, or WebP images are allowed.' });
+      return;
+    }
+    if (file.size > 1_000_000) {
+      setReportStatus({ type: 'error', text: 'Image must be smaller than 1 MB.' });
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      setReportForm((prev) => ({ ...prev, image_url: String(reader.result || '') }));
+    };
+    reader.readAsDataURL(file);
+  }
+
+  async function handleVerifyReport(reportId, action) {
     setAdminStatus({ type: '', text: '' });
     try {
-      await api.createHazard({
-        title: report.title || `${report.hazard_type.replace(/_/g, ' ')} alert`,
-        description: report.description,
-        latitude: report.latitude,
-        longitude: report.longitude,
-        hazard_type: report.hazard_type,
-        severity: report.severity,
-        status: 'verified',
-      });
+      const res = await api.verifyReport(reportId, action, '', adminKey);
       setAdminStatus({
         type: 'success',
-        text: 'Promoted report to an active verified hazard on the map & safe-routing graph.',
+        text: res.message || `Report ${action}d.`,
       });
+      await loadAll();
+    } catch (err) {
+      setAdminStatus({ type: 'error', text: err.message });
+    }
+  }
+
+  async function handleUpdateSosStatus(id, nextStatus) {
+    setAdminStatus({ type: '', text: '' });
+    try {
+      await api.updateSosStatus(id, nextStatus, nextStatus === 'assigned' ? 'Rescue Team A' : undefined, adminKey);
+      setAdminStatus({ type: 'success', text: `SOS request marked as ${nextStatus}.` });
       await loadAll();
     } catch (err) {
       setAdminStatus({ type: 'error', text: err.message });
@@ -455,6 +545,59 @@ export default function Dashboard() {
       <p className="text-sm text-warn">
         Real-time flood shelters, hazard reporting, and safe route navigation. In a real emergency call 112.
       </p>
+      {!backendLive && (
+        <p className="mt-2 inline-block rounded-lg bg-warn/20 px-3 py-1 text-xs font-bold text-warn">
+          Offline / Cached Mode — Showing last saved map data (not live).
+        </p>
+      )}
+
+      {summary && (
+        <div className="mt-4 space-y-2">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+            <div className="rounded-xl bg-coal p-3">
+              <p className="text-[11px] font-semibold text-white/70">Active Hazards</p>
+              <p className="text-2xl font-black text-alert">{summary.active_hazards}</p>
+            </div>
+            <div className="rounded-xl bg-coal p-3">
+              <p className="text-[11px] font-semibold text-white/70">Shelters (Free Beds)</p>
+              <p className="text-2xl font-black text-safe">
+                {summary.total_shelters} <span className="text-xs font-bold text-white/70">({summary.available_beds})</span>
+              </p>
+            </div>
+            <div className="rounded-xl bg-coal p-3">
+              <p className="text-[11px] font-semibold text-white/70">Active SOS</p>
+              <p className="text-2xl font-black text-warn">{summary.active_sos_requests}</p>
+            </div>
+            <div className="rounded-xl bg-coal p-3">
+              <p className="text-[11px] font-semibold text-white/70">Reported Incidents</p>
+              <p className="text-2xl font-black text-white">{summary.total_reported_incidents}</p>
+            </div>
+            <div className="rounded-xl bg-coal p-3">
+              <p className="text-[11px] font-semibold text-white/70">Resolved</p>
+              <p className="text-2xl font-black text-emerald-400">{summary.resolved_incidents}</p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="font-bold text-white/70">Active by Category:</span>
+            <span className="rounded-full bg-sky-600/25 px-2.5 py-0.5 font-bold text-sky-300">
+              Flood: {summary.hazard_categories?.flood ?? 0}
+            </span>
+            <span className="rounded-full bg-red-600/25 px-2.5 py-0.5 font-bold text-red-300">
+              Fire: {summary.hazard_categories?.fire ?? 0}
+            </span>
+            <span className="rounded-full bg-amber-600/25 px-2.5 py-0.5 font-bold text-amber-300">
+              Landslide: {summary.hazard_categories?.landslide ?? 0}
+            </span>
+            <span className="rounded-full bg-rose-600/25 px-2.5 py-0.5 font-bold text-rose-300">
+              Roadblock: {summary.hazard_categories?.roadblock ?? 0}
+            </span>
+            <span className="rounded-full bg-slate-600/40 px-2.5 py-0.5 font-bold text-slate-200">
+              Other: {summary.hazard_categories?.other ?? 0}
+            </span>
+          </div>
+        </div>
+      )}
 
       <div className="my-5 flex flex-wrap gap-2">
         {TABS.map((t) => (
@@ -683,35 +826,119 @@ export default function Dashboard() {
                 </p>
               )}
 
-              {routeData && (
-                <div role="status" className="mt-4 rounded-lg bg-slate-100 p-3">
-                  <p className="flex items-center gap-1 text-xs font-bold text-green-700">
-                    <ShieldCheck size={15} /> Verified safe route
-                  </p>
-                  <p className="mt-1 text-lg font-black">
-                    {routeData.total_distance_km} km ({routeData.total_distance} m)
-                  </p>
-                  <p className="text-xs text-slate-600">
-                    Avoided {routeData.safety_summary?.avoided_blocked_roads || 0} blocked &{' '}
-                    {routeData.safety_summary?.avoided_critical_hazard_roads || 0} critical-hazard roads
-                  </p>
-                  {routeData.safety_summary?.warnings?.length > 0 && (
-                    <div className="mt-2 text-xs text-amber-800">
-                      <span className="inline-flex items-center gap-1 font-bold">
-                        <AlertTriangle size={12} /> Caution near route:
-                      </span>
-                      {routeData.safety_summary.warnings.map((w) => (
-                        <div key={w.id}>• {w.title} (~{w.distance_meters}m)</div>
-                      ))}
+              {routeData && (() => {
+                const activeRoute =
+                  selectedAltIndex >= 0 && routeData.alternative_routes?.[selectedAltIndex]
+                    ? routeData.alternative_routes[selectedAltIndex]
+                    : routeData;
+                return (
+                  <div role="status" className="mt-4 rounded-lg bg-slate-100 p-3 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="flex items-center gap-1 text-xs font-bold text-green-700">
+                        <ShieldCheck size={15} />
+                        {selectedAltIndex >= 0 ? `Alternative Route ${selectedAltIndex + 1}` : 'Recommended Route'}
+                      </p>
+                      {activeRoute.risk_classification && (
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                            activeRoute.risk_classification === 'Low Risk'
+                              ? 'bg-safe/20 text-green-800'
+                              : activeRoute.risk_classification === 'Moderate Risk'
+                                ? 'bg-warn/30 text-amber-900'
+                                : 'bg-alert/15 text-red-700'
+                          }`}
+                        >
+                          {activeRoute.risk_classification}
+                        </span>
+                      )}
                     </div>
-                  )}
-                  <ol className="mt-2 list-decimal pl-5 text-xs font-semibold">
-                    {(routeData.nodes || []).map((n) => (
-                      <li key={n.id}>{n.name}</li>
-                    ))}
-                  </ol>
-                </div>
-              )}
+
+                    <p className="text-lg font-black">
+                      {activeRoute.total_distance_km} km ({activeRoute.total_distance} m)
+                    </p>
+
+                    {activeRoute.estimated_travel_time && (
+                      <p className="text-xs font-semibold text-slate-700">
+                        Est. time: ~{activeRoute.estimated_travel_time.driving_minutes} min drive • ~
+                        {activeRoute.estimated_travel_time.walking_minutes} min walk
+                      </p>
+                    )}
+
+                    <p className="text-xs text-slate-600">
+                      Avoided {routeData.safety_summary?.avoided_blocked_roads || 0} blocked &{' '}
+                      {routeData.safety_summary?.avoided_critical_hazard_roads || 0} critical-hazard roads
+                    </p>
+
+                    {routeData.alternative_routes?.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedAltIndex(-1)}
+                          className={`rounded px-2 py-1 text-[11px] font-bold ${
+                            selectedAltIndex === -1
+                              ? 'bg-navy text-white'
+                              : 'border border-slate-300 bg-white text-navy'
+                          }`}
+                        >
+                          Primary ({routeData.total_distance_km} km)
+                        </button>
+                        {routeData.alternative_routes.map((alt, idx) => (
+                          <button
+                            key={idx}
+                            type="button"
+                            onClick={() => setSelectedAltIndex(idx)}
+                            className={`rounded px-2 py-1 text-[11px] font-bold ${
+                              selectedAltIndex === idx
+                                ? 'bg-navy text-white'
+                                : 'border border-slate-300 bg-white text-navy'
+                            }`}
+                          >
+                            Alt {idx + 1} ({alt.total_distance_km} km)
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    {routeData.excluded_roads?.length > 0 && (
+                      <details className="text-xs text-slate-700">
+                        <summary className="cursor-pointer font-bold text-red-700">
+                          Why {routeData.excluded_roads.length} road(s) were excluded
+                        </summary>
+                        <ul className="mt-1 space-y-1 pl-2">
+                          {routeData.excluded_roads.slice(0, 5).map((ex, i) => (
+                            <li key={`${ex.edge_id}-${i}`}>
+                              • <b>{ex.from_name} ↔ {ex.to_name}:</b> {ex.reason}
+                            </li>
+                          ))}
+                        </ul>
+                      </details>
+                    )}
+
+                    {routeData.safety_summary?.warnings?.length > 0 && (
+                      <div className="text-xs text-amber-800">
+                        <span className="inline-flex items-center gap-1 font-bold">
+                          <AlertTriangle size={12} /> Caution near route:
+                        </span>
+                        {routeData.safety_summary.warnings.map((w) => (
+                          <div key={w.id}>• {w.title} (~{w.distance_meters}m)</div>
+                        ))}
+                      </div>
+                    )}
+
+                    <ol className="list-decimal pl-5 text-xs font-semibold">
+                      {(activeRoute.nodes || []).map((n) => (
+                        <li key={n.id}>{n.name}</li>
+                      ))}
+                    </ol>
+
+                    {routeData.safety_disclaimer && (
+                      <p className="border-t border-slate-200 pt-2 text-[11px] text-slate-600">
+                        {routeData.safety_disclaimer}
+                      </p>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
           ) : (
             <div className={box}>
@@ -857,6 +1084,23 @@ export default function Dashboard() {
                 />
               </label>
 
+              <label className="block text-xs font-bold text-slate-600">
+                Attach hazard photo (optional, max 1 MB)
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  onChange={handleReportImageChange}
+                  className="mt-1 mb-3 block w-full text-xs text-slate-600 file:mr-2 file:rounded file:border-0 file:bg-slate-200 file:px-2.5 file:py-1 file:text-xs file:font-bold"
+                />
+              </label>
+              {reportForm.image_url && (
+                <img
+                  src={reportForm.image_url}
+                  alt="Hazard upload preview"
+                  className="mb-3 h-24 w-full rounded-lg border border-slate-200 object-cover"
+                />
+              )}
+
               <button type="submit" className="w-full rounded-lg bg-alert py-3 font-bold text-white hover:brightness-110">
                 Save & Send Report
               </button>
@@ -880,7 +1124,14 @@ export default function Dashboard() {
           <MapView
             shelters={shelters}
             hazards={hazards}
-            routeData={tab === TABS[0] ? routeData : null}
+            blockedRoads={blockedRoads}
+            routeData={
+              tab === TABS[0]
+                ? selectedAltIndex >= 0 && routeData?.alternative_routes?.[selectedAltIndex]
+                  ? routeData.alternative_routes[selectedAltIndex]
+                  : routeData
+                : null
+            }
             startPoint={tab === TABS[0] ? parsedStart : null}
             endPoint={tab === TABS[0] ? parsedEnd : null}
             reportPoint={tab === TABS[1] ? parsedReport : null}
@@ -916,19 +1167,63 @@ export default function Dashboard() {
                     key={r.id}
                     className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 p-3"
                   >
-                    <div>
-                      <p className="font-bold">
-                        {r.hazard_type.replace(/_/g, ' ')} • {r.severity} ({r.latitude}, {r.longitude})
-                      </p>
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="font-bold">
+                          {r.hazard_type.replace(/_/g, ' ')} • {r.severity} ({r.latitude}, {r.longitude})
+                        </p>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                            r.status === 'verified'
+                              ? 'bg-safe/20 text-green-800'
+                              : r.status === 'resolved'
+                                ? 'bg-slate-200 text-slate-700'
+                                : r.status === 'rejected'
+                                  ? 'bg-alert/15 text-red-700'
+                                  : 'bg-warn/30 text-amber-900'
+                          }`}
+                        >
+                          {r.status === 'pending' ? 'Unverified' : r.status}
+                        </span>
+                      </div>
                       <p className="text-sm text-slate-600">{r.description}</p>
+                      {r.image_url && (
+                        <img
+                          src={r.image_url}
+                          alt="Reported hazard"
+                          className="mt-1 h-20 w-32 rounded border border-slate-200 object-cover"
+                        />
+                      )}
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => handlePromoteReport(r)}
-                      className="rounded-lg bg-safe px-3 py-2 text-xs font-bold text-white hover:brightness-110"
-                    >
-                      Promote to Active Hazard
-                    </button>
+                    <div className="flex flex-wrap gap-1.5">
+                      {r.status === 'pending' && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => handleVerifyReport(r.id, 'approve')}
+                            className="rounded-lg bg-safe px-3 py-1.5 text-xs font-bold text-white hover:brightness-110"
+                          >
+                            Approve & Publish
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleVerifyReport(r.id, 'reject')}
+                            className="rounded-lg border border-red-300 px-3 py-1.5 text-xs font-bold text-red-700 hover:bg-red-50"
+                          >
+                            Reject
+                          </button>
+                        </>
+                      )}
+                      {(r.status === 'pending' || r.status === 'verified') && (
+                        <button
+                          type="button"
+                          onClick={() => handleVerifyReport(r.id, 'resolve')}
+                          className="rounded-lg bg-navy px-3 py-1.5 text-xs font-bold text-white hover:brightness-110"
+                        >
+                          Mark Resolved
+                        </button>
+                      )}
+                    </div>
                   </div>
                 ))
               )}
@@ -1077,14 +1372,30 @@ export default function Dashboard() {
                 <p className="text-sm text-slate-500">No SOS alerts recorded yet.</p>
               ) : (
                 sosRequests.map((sos) => (
-                  <div key={sos.id} className="rounded-lg border border-slate-200 p-3 text-sm">
-                    <p className="font-bold">
-                      {sos.user_name} ({sos.phone_number}) — <span className="uppercase">{sos.status}</span>
-                    </p>
-                    <p className="text-slate-700">{sos.message}</p>
-                    <p className="text-xs text-slate-500">
-                      Location: {sos.latitude}, {sos.longitude}
-                    </p>
+                  <div key={sos.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 p-3 text-sm">
+                    <div>
+                      <p className="font-bold">
+                        {sos.user_name} ({sos.phone_number}) — <span className="uppercase">{sos.status}</span>
+                        {sos.assigned_to ? ` • ${sos.assigned_to}` : ''}
+                      </p>
+                      <p className="text-slate-700">{sos.message}</p>
+                      <p className="text-xs text-slate-500">
+                        Location: {sos.latitude}, {sos.longitude}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {['assigned', 'responding', 'resolved'].map((st) => (
+                        <button
+                          key={st}
+                          type="button"
+                          disabled={sos.status === st}
+                          onClick={() => handleUpdateSosStatus(sos.id, st)}
+                          className="rounded border border-slate-300 px-2.5 py-1 text-xs font-bold capitalize hover:bg-slate-100 disabled:opacity-40"
+                        >
+                          {st}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 ))
               )}
@@ -1095,6 +1406,119 @@ export default function Dashboard() {
 
       {tab === TABS[3] && (
         <ShelterConsole shelters={shelters} emergencyContacts={contacts} onRefresh={loadAll} />
+      )}
+
+      {tab === TABS[4] && (
+        <div className="grid gap-4 md:grid-cols-2">
+          {/* Chart 1: Hazard Distribution */}
+          <div className={box}>
+            <h2 className="text-lg font-black">Hazard Distribution (Active)</h2>
+            <div className="mt-3 space-y-2.5">
+              {Object.entries(
+                summary?.hazard_categories || { flood: 0, fire: 0, landslide: 0, roadblock: 0, other: 0 }
+              ).map(([cat, count]) => {
+                const maxVal = Math.max(
+                  1,
+                  ...Object.values(summary?.hazard_categories || { a: 1 })
+                );
+                return (
+                  <div key={cat}>
+                    <div className="flex justify-between text-xs font-bold capitalize">
+                      <span>{cat}</span>
+                      <span>{count}</span>
+                    </div>
+                    <div className="mt-1 h-3 w-full overflow-hidden rounded-full bg-slate-200">
+                      <div
+                        className="h-full rounded-full bg-alert"
+                        style={{ width: `${Math.round((count / maxVal) * 100)}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Chart 2: Active vs Resolved */}
+          <div className={box}>
+            <h2 className="text-lg font-black">Active vs. Resolved Incidents</h2>
+            {(() => {
+              const active = summary?.active_hazards || 0;
+              const resolved = summary?.resolved_incidents || 0;
+              const total = Math.max(1, active + resolved);
+              return (
+                <div className="mt-4 space-y-3">
+                  <div>
+                    <div className="flex justify-between text-xs font-bold">
+                      <span>Active Hazards</span>
+                      <span>{active}</span>
+                    </div>
+                    <div className="mt-1 h-4 w-full overflow-hidden rounded-full bg-slate-200">
+                      <div
+                        className="h-full bg-alert"
+                        style={{ width: `${Math.round((active / total) * 100)}%` }}
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <div className="flex justify-between text-xs font-bold">
+                      <span>Resolved Incidents</span>
+                      <span>{resolved}</span>
+                    </div>
+                    <div className="mt-1 h-4 w-full overflow-hidden rounded-full bg-slate-200">
+                      <div
+                        className="h-full bg-safe"
+                        style={{ width: `${Math.round((resolved / total) * 100)}%` }}
+                      />
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+
+          {/* Chart 3: Shelter Occupancy */}
+          <div className={box}>
+            <h2 className="text-lg font-black">Shelter Occupancy (%)</h2>
+            <div className="mt-3 max-h-64 space-y-2.5 overflow-y-auto pr-1">
+              {shelters.slice(0, 8).map((s) => {
+                const occ =
+                  s.capacity > 0
+                    ? Math.round(((s.capacity - s.available_capacity) / s.capacity) * 100)
+                    : 0;
+                return (
+                  <div key={s.id}>
+                    <div className="flex justify-between text-xs font-bold">
+                      <span className="truncate pr-2">{s.name}</span>
+                      <span>{occ}%</span>
+                    </div>
+                    <div className="mt-1 h-2.5 w-full overflow-hidden rounded-full bg-slate-200">
+                      <div
+                        className={`h-full rounded-full ${occ >= 90 ? 'bg-alert' : 'bg-safe'}`}
+                        style={{ width: `${occ}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Chart 4: Most Affected Areas */}
+          <div className={box}>
+            <h2 className="text-lg font-black">Recent Active Hazards</h2>
+            <div className="mt-3 max-h-64 space-y-2 overflow-y-auto">
+              {hazards.slice(0, 6).map((h) => (
+                <div key={h.id} className="rounded-lg border border-slate-200 p-2.5 text-xs">
+                  <p className="font-bold">{h.title}</p>
+                  <p className="text-slate-600">
+                    {h.hazard_type.replace(/_/g, ' ')} • {h.severity} • {h.status}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
       )}
     </main>
   );

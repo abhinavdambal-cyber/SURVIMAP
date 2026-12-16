@@ -99,6 +99,10 @@ test('Dijkstra avoids blocked roads and takes longer safe bypass', () => {
   );
   assert.equal(result.total_distance, 2245);
   assert.equal(result.safety_summary.avoided_blocked_roads, 1);
+  assert.equal(result.excluded_roads.length, 1);
+  assert.equal(typeof result.estimated_travel_time.driving_minutes, 'number');
+  assert.ok(['Low Risk', 'Moderate Risk', 'High Risk'].includes(result.risk_classification));
+  assert.ok(result.safety_disclaimer.length > 0);
 });
 
 test('Dijkstra avoids road segments affected by critical hazards', () => {

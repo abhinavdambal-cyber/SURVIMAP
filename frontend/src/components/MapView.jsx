@@ -4,11 +4,15 @@ import L from 'leaflet';
 const DEFAULT_CENTER = [12.9755, 77.5995];
 const DEFAULT_ZOOM = 14;
 
-const SEVERITY_COLORS = {
-  low: '#eab308',
-  medium: '#f59e0b',
-  high: '#f97316',
-  critical: '#e5322d',
+const TYPE_COLORS = {
+  flood: '#0284c7',
+  fire: '#ef4444',
+  landslide: '#b45309',
+  blocked_road: '#dc2626',
+  road_collapse: '#dc2626',
+  power_line: '#7c3aed',
+  fallen_tree: '#d97706',
+  other: '#f59e0b',
 };
 
 const HAZARD_RADII = {
@@ -65,6 +69,7 @@ function createHazardPin(fillColor) {
 export default function MapView({
   shelters = [],
   hazards = [],
+  blockedRoads = [],
   routeData = null,
   startPoint = null,
   endPoint = null,
@@ -80,6 +85,7 @@ export default function MapView({
   const layersRef = useRef({
     shelters: null,
     hazards: null,
+    blocked: null,
     route: null,
     pins: null,
   });
@@ -90,6 +96,8 @@ export default function MapView({
   const [tileFailed, setTileFailed] = useState(false);
   const [showShelters, setShowShelters] = useState(true);
   const [showHazards, setShowHazards] = useState(true);
+  const [showBlocked, setShowBlocked] = useState(true);
+  const [hazardFilter, setHazardFilter] = useState('all');
   const [mapStyle, setMapStyle] = useState('street');
   const tileLayerRef = useRef(null);
 
@@ -152,6 +160,7 @@ export default function MapView({
     L.control.scale({ imperial: false }).addTo(map);
 
     layersRef.current = {
+      blocked: L.layerGroup().addTo(map),
       hazards: L.layerGroup().addTo(map),
       shelters: L.layerGroup().addTo(map),
       route: L.layerGroup().addTo(map),
@@ -222,18 +231,21 @@ export default function MapView({
     containerRef.current.style.cursor = pickMode ? 'crosshair' : '';
   }, [pickMode]);
 
-  // Toggle visibility of shelter & hazard layers
+  // Toggle visibility of shelter, hazard, and blocked road layers
   useEffect(() => {
     const map = mapRef.current;
-    const { shelters: sLayer, hazards: hLayer } = layersRef.current;
-    if (!map || !sLayer || !hLayer) return;
+    const { shelters: sLayer, hazards: hLayer, blocked: bLayer } = layersRef.current;
+    if (!map || !sLayer || !hLayer || !bLayer) return;
 
     if (showShelters) sLayer.addTo(map);
     else sLayer.remove();
 
     if (showHazards) hLayer.addTo(map);
     else hLayer.remove();
-  }, [showShelters, showHazards]);
+
+    if (showBlocked) bLayer.addTo(map);
+    else bLayer.remove();
+  }, [showShelters, showHazards, showBlocked]);
 
   // Render shelters
   useEffect(() => {
@@ -290,6 +302,36 @@ export default function MapView({
     }
   }, [shelters]);
 
+  // Render blocked roads
+  useEffect(() => {
+    const layer = layersRef.current.blocked;
+    if (!layer) return;
+    layer.clearLayers();
+
+    for (const seg of blockedRoads) {
+      L.polyline(
+        [
+          [seg.from.latitude, seg.from.longitude],
+          [seg.to.latitude, seg.to.longitude],
+        ],
+        {
+          color: '#dc2626',
+          weight: 6,
+          dashArray: '8 8',
+          opacity: 0.9,
+        }
+      )
+        .bindPopup(
+          `<div style="color:#0a1a2f;font-size:12px;">
+            <strong style="color:#b91c1c;">Blocked Road</strong><br/>
+            ${escapeHtml(seg.from_name)} &harr; ${escapeHtml(seg.to_name)}<br/>
+            Distance: ${seg.distance_meters} m • Risk: ${seg.risk_level}/10
+          </div>`
+        )
+        .addTo(layer);
+    }
+  }, [blockedRoads]);
+
   // Render hazards
   useEffect(() => {
     const layer = layersRef.current.hazards;
@@ -298,7 +340,16 @@ export default function MapView({
 
     for (const hazard of hazards) {
       if (hazard.status === 'resolved' || hazard.status === 'false_report') continue;
-      const color = SEVERITY_COLORS[hazard.severity] || '#f59e0b';
+      if (hazardFilter !== 'all') {
+        if (hazardFilter === 'roadblock') {
+          if (hazard.hazard_type !== 'blocked_road' && hazard.hazard_type !== 'road_collapse') {
+            continue;
+          }
+        } else if (hazard.hazard_type !== hazardFilter) {
+          continue;
+        }
+      }
+      const color = TYPE_COLORS[hazard.hazard_type] || TYPE_COLORS.other;
       const radius = HAZARD_RADII[hazard.severity] || 250;
 
       L.circle([hazard.latitude, hazard.longitude], {
@@ -324,7 +375,7 @@ export default function MapView({
         )
         .addTo(layer);
     }
-  }, [hazards]);
+  }, [hazards, hazardFilter]);
 
   // Render start, destination, and report pins
   useEffect(() => {
@@ -460,6 +511,26 @@ export default function MapView({
           />
           Hazards ({hazards.filter((h) => h.status !== 'resolved' && h.status !== 'false_report').length})
         </label>
+        <label className="flex cursor-pointer items-center gap-1.5">
+          <input
+            type="checkbox"
+            checked={showBlocked}
+            onChange={() => setShowBlocked((v) => !v)}
+          />
+          Blocked Roads ({blockedRoads.length})
+        </label>
+        <select
+          aria-label="Filter hazards by type"
+          value={hazardFilter}
+          onChange={(e) => setHazardFilter(e.target.value)}
+          className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-bold text-navy"
+        >
+          <option value="all">All Hazards</option>
+          <option value="flood">Flood</option>
+          <option value="fire">Fire</option>
+          <option value="landslide">Landslide</option>
+          <option value="roadblock">Roadblock</option>
+        </select>
         <div className="ml-auto flex items-center gap-2">
           <button
             type="button"

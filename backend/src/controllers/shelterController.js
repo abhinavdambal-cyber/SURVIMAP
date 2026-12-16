@@ -97,20 +97,26 @@ async function createShelter(req, res) {
         : 'open';
 
   const contactNumber = validatePhoneNumber(body.contact_number, 'contact_number', false);
+  const facilities = validateOptionalString(body.facilities, 'facilities', 300);
+
+  const insertPayload = {
+    name,
+    address,
+    latitude,
+    longitude,
+    capacity,
+    available_capacity: availableCapacity,
+    status,
+    contact_number: contactNumber,
+  };
+  if (facilities) {
+    insertPayload.facilities = facilities;
+  }
 
   const supabase = getSupabase();
   const { data, error } = await supabase
     .from('shelters')
-    .insert({
-      name,
-      address,
-      latitude,
-      longitude,
-      capacity,
-      available_capacity: availableCapacity,
-      status,
-      contact_number: contactNumber,
-    })
+    .insert(insertPayload)
     .select('*')
     .single();
 
@@ -167,6 +173,9 @@ async function updateShelter(req, res) {
       validateOptionalString(body.contact_number, 'contact_number', 30) === ''
         ? ''
         : validatePhoneNumber(body.contact_number, 'contact_number', false);
+  }
+  if (body.facilities !== undefined) {
+    updates.facilities = validateOptionalString(body.facilities, 'facilities', 300) || '';
   }
 
   if (Object.keys(updates).length === 0) {
